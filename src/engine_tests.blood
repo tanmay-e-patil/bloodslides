@@ -386,3 +386,32 @@ test "preallocated_settings_split_does_not_animate_again_for_menu_bar" {
     let ops = compute_rebalance_ops(eng, screen, pad, actual)
     assert ops.is_empty()
 }
+
+test "launch_preview_reserves_settings_column_without_changing_focus_or_layout" {
+    let eng = new_engine(true)
+    let _ = sync_windows(mut eng, [make_snap(10, "Helium", "Browser", true)], [])
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 4 }
+    let preview = launch_preview_ops(eng, screen, pad, "System Settings", [], 740.0)
+    assert preview.len() == 1
+    assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 768.0, h: 982.0 } }
+    let restored = compute_layout_ops(eng, screen, pad)
+    assert restored[0] == WindowOp.SetFrame { id: 10, rect: screen }
+    assert restored[1] == WindowOp.Focus { id: 10 }
+}
+
+test "launch_preview_skips_floating_and_routed_apps_and_respects_vertical_tiles" {
+    let eng = new_engine(true)
+    let _ = sync_windows(mut eng, [make_snap(10, "Helium", "Browser", true)], [])
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 4 }
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Editor", workspace: 3, floating: false },
+        bloodslides.config.AppRule { app_name: "Clock", workspace: 1, floating: true },
+    ]
+    set_active_layout(mut eng, LayoutMode.TileVertical)
+    assert launch_preview_ops(eng, screen, pad, "Editor", rules, 0.0).is_empty()
+    assert launch_preview_ops(eng, screen, pad, "Clock", rules, 0.0).is_empty()
+    let preview = launch_preview_ops(eng, screen, pad, "Notes", rules, 0.0)
+    assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 489.0 } }
+}

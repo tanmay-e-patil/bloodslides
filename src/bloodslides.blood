@@ -47,6 +47,7 @@ pub struct AppState {
     pub new_rule_ws: u64
     pub new_rule_float: bool
     pub pending_rebalance: bool
+    pub preview_active: bool
 }
 
 // Hex-inspired dark design tokens
@@ -348,6 +349,7 @@ priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm
 }
 
 priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    s.preview_active = false
     refresh_menubar(s)
     if !s.trusted {
         return
@@ -503,6 +505,24 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             if bloodslides.macos.MacWm.poll_animation_done() != 0 && s.pending_rebalance {
                 s.pending_rebalance = false
                 rebalance_active_layout(mut s)
+            }
+            if s.trusted && !s.pending_rebalance {
+                let name: Vec<u8> = Vec.filled(128, 0)
+                let width: Vec<f64> = [0.0]
+                let len = bloodslides.macos.MacWm.poll_launch(mut name, 128, mut width)
+                if len < 0 && s.preview_active {
+                    apply_current_layout(mut s)
+                } else if len > 0 {
+                    let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
+                    let ops = bloodslides.engine.launch_preview_ops(s.eng, screen, s.cfg.padding,
+                        bloodslides.macos.read_utf8_buf(name, len), s.cfg.rules, width[0])
+                    if !ops.is_empty() {
+                        s.preview_active = true
+                        let _ = bloodslides.engine.apply_ops(ops)
+                    } else if s.preview_active {
+                        apply_current_layout(mut s)
+                    }
+                }
             }
             s.tick_counter += 1
             if !s.pending_rebalance && (bloodslides.macos.MacWm.poll_window_changes() != 0 || s.tick_counter % 36 == 0) {
@@ -917,6 +937,7 @@ pub fn main() -> u8 {
             new_rule_ws: 1,
             new_rule_float: false,
             pending_rebalance: false,
+            preview_active: false,
         }
 
         if state.trusted {

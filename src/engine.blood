@@ -496,10 +496,37 @@ priv fn clamp_floating_rect(saved: bloodslides.macos.Rect, viewport: bloodslides
 /// Computes the exact set of macOS window operations to realize the current workspace state.
 /// Active windows are restored & focused BEFORE inactive windows are parked to avoid empty-screen flashes.
 pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bloodslides.config.Padding) -> Vec<WindowOp> {
+    layout_ops(eng, screen, pad, false, 0.0)
+}
+
+/// Reserve the last tile without creating a fake window, changing focus,
+/// or persisting a split. Match the auto-split policy in sync_windows.
+pub fn launch_preview_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bloodslides.config.Padding,
+    name: str, rules: Vec<bloodslides.config.AppRule>, width: f64) -> Vec<WindowOp> {
+    if name.is_empty() || managed_count_in_ws(eng, eng.active_workspace) == 0 {
+        return []
+    }
+    if match_rule(name, rules) is .Some(rule) {
+        if rule.floating || clamp_ws(rule.workspace) != eng.active_workspace || eng.workspaces[eng.active_workspace - 1].layout == LayoutMode.Monocle {
+            return []
+        }
+    } else if match_app_pref(name, eng.app_prefs) is .Some(pref) {
+        if pref.floating || clamp_ws(pref.workspace) != eng.active_workspace || eng.workspaces[eng.active_workspace - 1].layout == LayoutMode.Monocle {
+            return []
+        }
+    }
+    layout_ops(eng, screen, pad, true, width)
+}
+
+priv fn layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bloodslides.config.Padding,
+    preview: bool, launch_width: f64) -> Vec<WindowOp> {
     let ops: Vec<WindowOp> = []
     let viewport = usable_rect(screen, pad)
     let ws_idx = eng.active_workspace - 1
     let mode = eng.workspaces[ws_idx].layout
+    if preview && mode == LayoutMode.Monocle {
+        mode = LayoutMode.TileHorizontal
+    }
     let focused_id = eng.workspaces[ws_idx].focused_id
 
     let managed_active: Vec<u64> = []
@@ -509,7 +536,7 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
             inactive_ids.push(eng.windows[i].id)
         } else if eng.windows[i].floating {
             // Unpark floating windows back to their saved on-screen frame
-            if eng.windows[i].parked {
+            if !preview && eng.windows[i].parked {
                 ops.push(WindowOp.SetFrame {
                     id: eng.windows[i].id,
                     rect: clamp_floating_rect(eng.windows[i].last_frame, viewport),
@@ -521,6 +548,7 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
     }
 
     let n = managed_active.len()
+    let slots = if preview { n + 1 } else { n }
     if n > 0 {
         match mode {
             LayoutMode.Monocle => {
@@ -533,8 +561,11 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
             }
             LayoutMode.TileHorizontal => {
                 let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
-                let total_gap = gap * (n - 1).to_f64()
-                let cell_w = (viewport.w - total_gap) / n.to_f64()
+                let total_gap = gap * (slots - 1).to_f64()
+                let cell_w = (viewport.w - total_gap) / slots.to_f64()
+                if preview && n == 1 && launch_width >= 100.0 && viewport.w - gap - launch_width >= 100.0 {
+                    cell_w = viewport.w - gap - launch_width
+                }
                 let safe_w = if cell_w < 100.0 { 100.0 } else { cell_w }
                 for i in 0..n {
                     let x = viewport.x + i.to_f64() * (safe_w + gap)
@@ -546,8 +577,8 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
             }
             LayoutMode.TileVertical => {
                 let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
-                let total_gap = gap * (n - 1).to_f64()
-                let cell_h = (viewport.h - total_gap) / n.to_f64()
+                let total_gap = gap * (slots - 1).to_f64()
+                let cell_h = (viewport.h - total_gap) / slots.to_f64()
                 let safe_h = if cell_h < 100.0 { 100.0 } else { cell_h }
                 for i in 0..n {
                     let y = viewport.y + i.to_f64() * (safe_h + gap)
@@ -559,6 +590,8 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
             }
         }
     }
+
+    if preview { return ops }
 
     // In split layouts, raise all visible windows so none stay hidden behind other apps
     if mode != LayoutMode.Monocle {

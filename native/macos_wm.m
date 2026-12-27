@@ -419,6 +419,9 @@ static bool g_windows_dirty;
 static double g_retry_at;
 // Activation can precede both the first onscreen window and its AX object.
 static pid_t g_launch_pid;
+static char g_launch_name[128];
+static bool g_preview_available;
+static double g_launch_width;
 static double g_launch_start, g_launch_probe;
 static AXObserverRef g_front_observer;
 static pid_t g_observed_pid;
@@ -456,6 +459,16 @@ static void bs_observe_front(pid_t pid) {
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
 }
 
+// A positive result is a one-shot preview. A negative result cancels
+// a preview whose app exited or never produced a managed window.
+int32_t bs_poll_launch(uint8_t *name, int32_t cap, double *width) {
+    if (!g_launch_pid || CACurrentMediaTime() - g_launch_start > 4) return -1;
+    if (!g_preview_available) return 0;
+    g_preview_available = false;
+    *width = g_launch_width;
+    return bs_write_utf8(g_launch_name, name, cap);
+}
+
 int32_t bs_poll_window_changes(void) {
     bool dirty = g_windows_dirty;
     g_windows_dirty = false;
@@ -463,10 +476,10 @@ int32_t bs_poll_window_changes(void) {
         g_retry_at = 0;
         dirty = true;
     }
-    if (g_launch_pid && !dirty && CACurrentMediaTime() >= g_launch_probe) {
+    if (g_launch_pid && CACurrentMediaTime() >= g_launch_probe) {
         if (CACurrentMediaTime() - g_launch_start > 4) {
             g_launch_pid = 0;
-        } else {
+        } else if (!dirty) {
             g_launch_probe = CACurrentMediaTime() + 0.032;
             CGWindowID ids[1024];
             NSMutableSet *owners = [NSMutableSet set];
@@ -935,6 +948,13 @@ int32_t bs_commit_frame_batch(int32_t animate) {
         if (count <= 0) return 0;
 
         if (count == 2) bs_fit_settings_column();
+        bool arriving = false;
+        for (int i = 0; i < count; i++) {
+            BSWindowEntry *entry = bs_find_entry(g_staged_frames[i].handle);
+            if (entry && entry->newly_visible) arriving = true;
+        }
+        double top = 0;
+        if (arriving) bs_get_screen_bounds(0, NULL, &top, NULL, NULL);
         bool allow_anim = (animate != 0) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         double px = 0.0, py = 0.0;
         bs_get_parking_point(&px, &py);
@@ -985,6 +1005,13 @@ int32_t bs_commit_frame_batch(int32_t animate) {
                 continue;
             }
 
+            // A correctly reserved tile may be clamped below the menu bar.
+            // Preserve its accepted bounds instead of capturing it again.
+            if (arriving && !place_once && target.y < top && fabs(cur.y - top) <= BS_ANIM_EPS &&
+                fabs(cur.y + cur.h - target.y - target.h) <= BS_ANIM_EPS) {
+                target.h -= top - target.y;
+                target.y = top;
+            }
             if (bs_rect_approx_equal(cur, target, BS_ANIM_EPS)) {
                 bs_deactivate_anim_handle(handle);
                 entry->x = cur.x;
@@ -1399,6 +1426,8 @@ int32_t bs_register_hotkeys(void) {
             [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
                             usingBlock:^(NSNotification *note) {
                 NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+                if ([note.name isEqual:NSWorkspaceDidTerminateApplicationNotification] &&
+                    app.processIdentifier == g_launch_pid) g_launch_pid = 0;
                 if (app.processIdentifier == getpid() ||
                     app.activationPolicy != NSApplicationActivationPolicyRegular) return;
                 if ([note.name isEqual:NSWorkspaceWillLaunchApplicationNotification] ||
@@ -1409,6 +1438,11 @@ int32_t bs_register_hotkeys(void) {
                     for (int i = 0; i < g_window_count; i++)
                         if (g_windows[i].pid == pid) tracked = true;
                     if (!tracked && pid > 0 && g_launch_pid != pid) {
+                        g_preview_available = ![note.name isEqual:NSWorkspaceDidActivateApplicationNotification];
+                        bs_copy_cstr(g_launch_name, sizeof(g_launch_name), app.localizedName ?: @"");
+                        // The final layout uses AX measurements. This initial
+                        // estimate avoids an equal split followed by a nudge.
+                        g_launch_width = [app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"] ? 740 : 0;
                         g_launch_pid = pid;
                         g_launch_start = g_launch_probe = CACurrentMediaTime();
                     }

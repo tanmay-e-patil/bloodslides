@@ -16,6 +16,7 @@ void bs_get_screen_bounds(int32_t full_bleed, double *out_x, double *out_y, doub
 void bs_get_parking_point(double *out_x, double *out_y);
 
 // Window discovery snapshot
+int32_t bs_poll_launch(uint8_t *name, int32_t cap, double *width);
 int32_t bs_poll_window_changes(void);
 int32_t bs_raise_window(uint64_t handle);
 int32_t bs_refresh_windows(void);
