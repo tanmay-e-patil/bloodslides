@@ -117,6 +117,12 @@ test "cycle_focus_and_move_window" {
     assert workspace_window_count(eng, 4) == 1
 }
 
+test "removed_hud_option_preserves_existing_settings" {
+    let decoded = std.json.decode<bloodslides.config.WmConfig>("{\"padding\":{\"inner_gap\":12},\"default_monocle\":false,\"legible_hud\":true,\"rules\":[]}")?
+    assert !decoded.default_monocle
+    assert decoded.padding.inner_gap == 12
+}
+
 test "config_json_roundtrip" {
     let cfg = bloodslides.config.default_config()
     let encoded = std.json.encode(cfg)

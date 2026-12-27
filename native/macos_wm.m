@@ -61,15 +61,17 @@ static const CGFloat BSHudPadding = 6.0;
     if (!self) return nil;
 
     NSRect cell = NSMakeRect(BSHudPadding, BSHudPadding, BSHudCellSize, BSHudCellSize);
-    _selection = [[NSView alloc] initWithFrame:NSOffsetRect(cell, (g_initial_workspace - 1) * BSHudStep, 0)];
+    NSRect markerFrame = NSOffsetRect(cell, (g_initial_workspace - 1) * BSHudStep, 0);
+    // Keep one glass surface. The moving tint belongs to its foreground content.
+    _selection = [[NSView alloc] initWithFrame:markerFrame];
     _selection.wantsLayer = YES;
     _selection.layer.cornerRadius = 4.0;
-    _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:0.80 green:0.10 blue:0.17 alpha:1].CGColor;
+    _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.06 alpha:0.85].CGColor;
     [self addSubview:_selection];
 
     for (int i = 0; i < BSHudCount; i++) {
         NSTextField *label = [NSTextField labelWithString:[NSString stringWithFormat:@"%d", i + 1]];
-        label.font = [NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightMedium];
         label.alignment = NSTextAlignmentCenter;
         [label sizeToFit];
         CGFloat height = NSHeight(label.frame);
@@ -885,8 +887,8 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 #if defined(__MAC_26_0)
                 if (@available(macOS 26.0, *)) {
                     NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localBounds];
-                    glass.style = NSGlassEffectViewStyleClear;
                     glass.cornerRadius = cornerRadius;
+                    // AppKit adapts foreground content to the backdrop inside the glass.
                     glass.contentView = view;
                     rootView = glass;
                 }
@@ -911,6 +913,13 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                 [g_hud_panel setFrame:frame display:NO];
             }
 
+#if defined(__MAC_26_0)
+            if (@available(macOS 26.0, *)) {
+                NSGlassEffectView *glass = (NSGlassEffectView *)g_hud_panel.contentView;
+                BOOL regular = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+                glass.style = regular ? NSGlassEffectViewStyleRegular : NSGlassEffectViewStyleClear;
+            }
+#endif
             [g_hud_view showWorkspace:active_ws occupiedMask:occupied_mask];
             [g_hud_panel setAccessibilityLabel:subStr];
 
