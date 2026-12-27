@@ -1,0 +1,126 @@
+namespace bloodslides.macos
+
+@derive(Copy, Eq)
+pub struct Rect {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+pub struct WindowSnapshot {
+    pub id: u64
+    pub pid: i32
+    pub is_focused: bool
+    pub app_name: str
+    pub title: str
+    pub frame: Rect
+}
+
+@derive(Copy, Eq)
+pub enum HotkeyAction {
+    None
+    SwitchWorkspace { ws: u64 }
+    MoveToWorkspace { ws: u64 }
+    FocusNext
+    FocusPrev
+    ToggleLayout
+    ToggleFloat
+    RefreshLayout
+}
+
+pub extern service MacWm {
+    fn is_trusted() -> i32 = "bs_is_trusted"
+    fn request_trust() -> i32 = "bs_request_trust"
+    fn get_screen_bounds(full_bleed: i32, @ptr mut out_x: [f64], @ptr mut out_y: [f64], @ptr mut out_w: [f64], @ptr mut out_h: [f64]) = "bs_get_screen_bounds"
+    fn refresh_windows() -> i32 = "bs_refresh_windows"
+    fn window_id(idx: i32) -> u64 = "bs_window_id"
+    fn window_pid(idx: i32) -> i32 = "bs_window_pid"
+    fn window_is_focused(idx: i32) -> i32 = "bs_window_is_focused"
+    fn window_app_name(idx: i32, @ptr mut buf: [u8], cap: i32) -> i32 = "bs_window_app_name"
+    fn window_title(idx: i32, @ptr mut buf: [u8], cap: i32) -> i32 = "bs_window_title"
+    fn window_frame(idx: i32, @ptr mut out_x: [f64], @ptr mut out_y: [f64], @ptr mut out_w: [f64], @ptr mut out_h: [f64]) = "bs_window_frame"
+    fn set_window_frame(handle: u64, x: f64, y: f64, w: f64, h: f64) -> i32 = "bs_set_window_frame"
+    fn focus_window(handle: u64) -> i32 = "bs_focus_window"
+    fn park_window(handle: u64) -> i32 = "bs_park_window"
+    fn restore_all_parked() = "bs_restore_all_parked"
+    fn register_hotkeys() -> i32 = "bs_register_hotkeys"
+    fn poll_hotkey() -> i32 = "bs_poll_hotkey"
+    fn unregister_hotkeys() = "bs_unregister_hotkeys"
+    fn show_workspace_hud(active_ws: i32, occupied_mask: i32, @ptr subtitle: [u8], subtitle_len: i32) = "bs_show_workspace_hud"
+    fn update_menubar(active_ws: i32, occupied_mask: i32) = "bs_update_menubar"
+}
+
+pub fn decode_hotkey(code: i32) -> HotkeyAction {
+    if code >= 1 && code <= 9 {
+        return HotkeyAction.SwitchWorkspace { ws: code.to_u64() }
+    }
+    if code >= 101 && code <= 109 {
+        return HotkeyAction.MoveToWorkspace { ws: (code - 100).to_u64() }
+    }
+    if code == 201 { return HotkeyAction.FocusNext }
+    if code == 202 { return HotkeyAction.FocusPrev }
+    if code == 203 { return HotkeyAction.ToggleLayout }
+    if code == 204 { return HotkeyAction.ToggleFloat }
+    if code == 205 { return HotkeyAction.RefreshLayout }
+    HotkeyAction.None
+}
+
+pub fn screen_bounds(full_bleed: bool) -> Rect needs { MacWm } {
+    let x: Vec<f64> = [0.0]
+    let y: Vec<f64> = [0.0]
+    let w: Vec<f64> = [1440.0]
+    let h: Vec<f64> = [900.0]
+    let flag: i32 = if full_bleed { 1 } else { 0 }
+    MacWm.get_screen_bounds(flag, mut x, mut y, mut w, mut h)
+    Rect { x: x[0], y: y[0], w: w[0], h: h[0] }
+}
+
+priv fn read_utf8_buf(buf: Vec<u8>, len: i32) -> str {
+    if len <= 0 {
+        return ""
+    }
+    let n = len.to_u64()
+    let clamped = if n > buf.len() { buf.len() } else { n }
+    let slice = buf.slice(0, clamped)
+    try { std.text.from_utf8(slice)? } catch { std.Malformed { .. } => "<untitled>" }
+}
+
+pub fn snapshot_windows() -> Vec<WindowSnapshot> needs { MacWm } {
+    let count = MacWm.refresh_windows()
+    let out: Vec<WindowSnapshot> = []
+    if count <= 0 {
+        return out
+    }
+    let name_buf: Vec<u8> = Vec.filled(128, 0)
+    let title_buf: Vec<u8> = Vec.filled(256, 0)
+    let fx: Vec<f64> = [0.0]
+    let fy: Vec<f64> = [0.0]
+    let fw: Vec<f64> = [0.0]
+    let fh: Vec<f64> = [0.0]
+    for i in 0..count.to_u64() {
+        let idx = i.to_i32()
+        let id = MacWm.window_id(idx)
+        let pid = MacWm.window_pid(idx)
+        let focused = MacWm.window_is_focused(idx) != 0
+        let name_len = MacWm.window_app_name(idx, mut name_buf, 128)
+        let title_len = MacWm.window_title(idx, mut title_buf, 256)
+        MacWm.window_frame(idx, mut fx, mut fy, mut fw, mut fh)
+        let app_name = read_utf8_buf(name_buf, name_len)
+        let title = read_utf8_buf(title_buf, title_len)
+        out.push(WindowSnapshot {
+            id: id,
+            pid: pid,
+            is_focused: focused,
+            app_name: move app_name,
+            title: move title,
+            frame: Rect { x: fx[0], y: fy[0], w: fw[0], h: fh[0] },
+        })
+    }
+    out
+}
+
+pub fn show_hud(active_ws: u64, occupied_mask: i32, subtitle: str) needs { MacWm } {
+    let bytes = std.bytes.of_str(subtitle)
+    MacWm.show_workspace_hud(active_ws.to_i32(), occupied_mask, bytes, bytes.len().to_i32())
+}

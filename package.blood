@@ -1,0 +1,28 @@
+Package {
+    name: "bloodslides"
+    entry: "bloodslides.main"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "ui.app"
+            source: .Blood
+            allow_ffi: true
+        }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "bs_*",
+        ]
+        macos: Link {
+            c_sources: ["native/macos_wm.m"]
+            include_dirs: ["native"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["ApplicationServices", "Carbon", "Cocoa", "CoreGraphics"]
+        }
+    }
+}

@@ -1,0 +1,154 @@
+namespace bloodslides.config
+
+@derive(std.Json, Copy, Eq)
+pub struct Padding {
+    pub top: i64 = 0
+    pub bottom: i64 = 0
+    pub left: i64 = 0
+    pub right: i64 = 0
+    pub inner_gap: i64 = 8
+    pub full_bleed: bool = false
+}
+
+@derive(std.Json, Eq)
+pub struct AppRule {
+    pub app_name: str
+    pub workspace: u64
+    pub floating: bool = false
+}
+
+@derive(std.Json)
+pub struct WmConfig {
+    pub padding: Padding = Padding {}
+    pub default_monocle: bool = true
+    pub rules: Vec<AppRule> = []
+}
+
+pub fn default_config() -> WmConfig {
+    let rules: Vec<AppRule> = [
+        AppRule { app_name: "Safari", workspace: 1, floating: false },
+        AppRule { app_name: "Arc", workspace: 1, floating: false },
+        AppRule { app_name: "Google Chrome", workspace: 1, floating: false },
+        AppRule { app_name: "Terminal", workspace: 2, floating: false },
+        AppRule { app_name: "Ghostty", workspace: 2, floating: false },
+        AppRule { app_name: "iTerm2", workspace: 2, floating: false },
+        AppRule { app_name: "Slack", workspace: 3, floating: false },
+        AppRule { app_name: "Discord", workspace: 3, floating: false },
+        AppRule { app_name: "System Settings", workspace: 1, floating: true },
+    ]
+    WmConfig {
+        padding: Padding {
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            inner_gap: 8,
+            full_bleed: false,
+        },
+        default_monocle: true,
+        rules: move rules,
+    }
+}
+
+pub fn config_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) {
+        return .Some(std.path.join(std.path.join(home, ".config/bloodslides"), "config.json"))
+    }
+    .None
+}
+
+pub fn load_config() -> WmConfig needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = config_path() else { return default_config() }
+    let exists = std.sys.Fs.exists(path) ?? false
+    if !exists {
+        return default_config()
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return default_config(),
+        std.Malformed { .. } => return default_config(),
+    }
+    try { std.json.decode<WmConfig>(text)? } catch {
+        std.json.Bad { .. } => default_config(),
+    }
+}
+
+pub fn save_config(cfg: WmConfig) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = config_path() else { return false }
+    let dir = try { std.path.parent(path)? } catch { NotFound { .. } => return false }
+    let ok_dir = try {
+        std.sys.Fs.make_dir_all(dir)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !ok_dir {
+        return false
+    }
+    let raw = std.json.encode(cfg)
+    let pretty = try { std.json.format_pretty(raw)? } catch { std.json.Bad { .. } => raw }
+    try {
+        std.sys.write_text(path, pretty)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct SavedWindow {
+    pub id: u64
+    pub app_name: str
+    pub title: str
+    pub workspace: u64
+    pub floating: bool
+}
+
+@derive(std.Json)
+pub struct SessionState {
+    pub active_workspace: u64 = 1
+    pub layouts: Vec<u64> = []
+    pub windows: Vec<SavedWindow> = []
+}
+
+pub fn session_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) {
+        return .Some(std.path.join(std.path.join(home, ".config/bloodslides"), "state.json"))
+    }
+    .None
+}
+
+pub fn load_session() -> Option<SessionState> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = session_path() else { return .None }
+    let exists = std.sys.Fs.exists(path) ?? false
+    if !exists {
+        return .None
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    try { .Some(std.json.decode<SessionState>(text)?) } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+pub fn save_session(sess: SessionState) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = session_path() else { return false }
+    let dir = try { std.path.parent(path)? } catch { NotFound { .. } => return false }
+    let ok_dir = try {
+        std.sys.Fs.make_dir_all(dir)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !ok_dir {
+        return false
+    }
+    let raw = std.json.encode(sess)
+    try {
+        std.sys.write_text(path, raw)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}

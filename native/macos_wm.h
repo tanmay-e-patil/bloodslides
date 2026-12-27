@@ -1,0 +1,48 @@
+#ifndef BLOODSLIDES_MACOS_WM_H
+#define BLOODSLIDES_MACOS_WM_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Accessibility permissions
+int32_t bs_is_trusted(void);
+int32_t bs_request_trust(void);
+
+// Screen bounds (top-left AX coordinates)
+void bs_get_screen_bounds(int32_t full_bleed, double *out_x, double *out_y, double *out_w, double *out_h);
+void bs_get_parking_point(double *out_x, double *out_y);
+
+// Window discovery snapshot
+int32_t bs_refresh_windows(void);
+uint64_t bs_window_id(int32_t idx);
+int32_t bs_window_pid(int32_t idx);
+int32_t bs_window_is_focused(int32_t idx);
+int32_t bs_window_app_name(int32_t idx, uint8_t *buf, int32_t cap);
+int32_t bs_window_title(int32_t idx, uint8_t *buf, int32_t cap);
+void bs_window_frame(int32_t idx, double *x, double *y, double *w, double *h);
+
+// Window manipulation
+int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h);
+int32_t bs_focus_window(uint64_t handle);
+int32_t bs_park_window(uint64_t handle);
+void bs_restore_all_parked(void);
+
+// Global hotkeys (Carbon RegisterEventHotKey)
+int32_t bs_register_hotkeys(void);
+int32_t bs_poll_hotkey(void);
+void bs_unregister_hotkeys(void);
+
+// Floating Hex-style workspace switch HUD
+void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8_t *subtitle, int32_t subtitle_len);
+
+// macOS Menu Bar status item
+void bs_update_menubar(int32_t active_ws, int32_t occupied_mask);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

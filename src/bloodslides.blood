@@ -1,0 +1,920 @@
+namespace bloodslides
+
+@derive(Copy, Eq)
+pub enum Tab {
+    Workspaces
+    Layout
+    Rules
+    Shortcuts
+}
+
+@derive(Eq)
+pub enum Msg {
+    Tick
+    SelectTab { idx: u64 }
+    RequestTrust
+    SwitchWorkspace { ws: u64 }
+    SetLayout { mode: bloodslides.engine.LayoutMode }
+    CycleFocus { forward: bool }
+    FocusWindow { id: u64 }
+    ToggleFloat { id: u64 }
+    MoveWindow { id: u64, ws: u64 }
+    RefreshNow
+    ToggleFullBleed
+    AdjustGap { delta: i64 }
+    AdjustTop { delta: i64 }
+    AdjustBottom { delta: i64 }
+    AdjustLeft { delta: i64 }
+    AdjustRight { delta: i64 }
+    ResetPadding
+    SetRuleAppInput { value: str }
+    SetRuleWs { ws: u64 }
+    ToggleRuleFloat
+    AddRule
+    DeleteRule { idx: u64 }
+    SaveConfig
+}
+
+pub struct AppState {
+    pub eng: bloodslides.engine.WmEngine
+    pub cfg: bloodslides.config.WmConfig
+    pub trusted: bool
+    pub hotkeys_count: i32
+    pub active_tab: Tab
+    pub tick_counter: u64
+    pub status_msg: str
+    pub new_rule_app: str
+    pub new_rule_ws: u64
+    pub new_rule_float: bool
+}
+
+// Hex-inspired dark design tokens
+priv struct HexStyles {
+    root_bg: ui.StyleId
+    sidebar: ui.StyleId
+    main_pane: ui.StyleId
+    brand_title: ui.StyleId
+    brand_sub: ui.StyleId
+    pane_title: ui.StyleId
+    pane_sub: ui.StyleId
+    section_lbl: ui.StyleId
+    card: ui.StyleId
+    row_item: ui.StyleId
+    row_item_active: ui.StyleId
+    nav_item: ui.StyleId
+    nav_item_active: ui.StyleId
+    text_primary: ui.StyleId
+    text_secondary: ui.StyleId
+    text_mono: ui.StyleId
+    keycap_box: ui.StyleId
+    keycap_txt: ui.StyleId
+    btn_ghost: ui.StyleId
+    btn_primary: ui.StyleId
+    btn_danger: ui.StyleId
+    ws_pill: ui.StyleId
+    ws_pill_active: ui.StyleId
+    badge_ok_box: ui.StyleId
+    badge_ok_txt: ui.StyleId
+    badge_warn_box: ui.StyleId
+    badge_warn_txt: ui.StyleId
+    warn_banner: ui.StyleId
+    status_bar: ui.StyleId
+}
+
+priv fn make_hex_styles(mut v: ui.View<Msg>) -> HexStyles {
+    let ink_hi = ui.Color.srgb(240, 242, 246, 1.0)
+    let ink_mid = ui.Color.srgb(152, 158, 172, 1.0)
+    let ink_lo = ui.Color.srgb(104, 110, 124, 1.0)
+    let border_subtle = ui.Color.srgb(35, 38, 46, 1.0)
+    let border_strong = ui.Color.srgb(52, 56, 68, 1.0)
+
+    HexStyles {
+        root_bg: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(11, 12, 15, 1.0)),
+        }),
+        sidebar: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(16, 17, 21, 1.0)),
+            pad: ui.Insets { left: 12.0, top: 42.0, right: 12.0, bottom: 14.0, specified: true },
+        }),
+        main_pane: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(11, 12, 15, 1.0)),
+            pad: ui.Insets { left: 24.0, top: 28.0, right: 24.0, bottom: 20.0, specified: true },
+        }),
+        brand_title: v.style(ui.Style {
+            color: .Some(ink_hi),
+            font: ui.Font { size_pt: 14.0, face: ui.FACE_SEMIBOLD },
+        }),
+        brand_sub: v.style(ui.Style {
+            color: .Some(ink_lo),
+            font: ui.Font { size_pt: 11.0, face: ui.FACE_MONO },
+        }),
+        pane_title: v.style(ui.Style {
+            color: .Some(ink_hi),
+            font: ui.Font { size_pt: 18.0, face: ui.FACE_SEMIBOLD },
+        }),
+        pane_sub: v.style(ui.Style {
+            color: .Some(ink_mid),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_REGULAR },
+        }),
+        section_lbl: v.style(ui.Style {
+            color: .Some(ink_lo),
+            font: ui.Font { size_pt: 10.5, face: ui.FACE_SEMIBOLD },
+        }),
+        card: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(20, 22, 27, 1.0)),
+            border: .Some(border_subtle),
+            border_w: 1.0,
+            radius: 10.0,
+            corners: .Squircle,
+            pad: ui.Insets.all(14.0),
+        }),
+        row_item: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(25, 27, 33, 1.0)),
+            border: .Some(ui.Color.srgb(34, 37, 45, 1.0)),
+            border_w: 1.0,
+            radius: 8.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(12.0, 9.0),
+            animate: true,
+        }),
+        row_item_active: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(32, 35, 44, 1.0)),
+            border: .Some(ui.Color.srgb(74, 80, 96, 1.0)),
+            border_w: 1.0,
+            radius: 8.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(12.0, 9.0),
+            animate: true,
+        }),
+        nav_item: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(16, 17, 21, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(26, 28, 35, 1.0)),
+            color: .Some(ink_mid),
+            hover_color: .Some(ink_hi),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(10.0, 7.0),
+            font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM },
+            text_align: .Some(.Left),
+            animate: true,
+        }),
+        nav_item_active: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(31, 34, 42, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(36, 39, 48, 1.0)),
+            border: .Some(border_strong),
+            border_w: 1.0,
+            color: .Some(ink_hi),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(10.0, 7.0),
+            font: ui.Font { size_pt: 12.5, face: ui.FACE_SEMIBOLD },
+            text_align: .Some(.Left),
+            animate: true,
+        }),
+        text_primary: v.style(ui.Style {
+            color: .Some(ink_hi),
+            font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM },
+        }),
+        text_secondary: v.style(ui.Style {
+            color: .Some(ink_mid),
+            font: ui.Font { size_pt: 11.5, face: ui.FACE_REGULAR },
+        }),
+        text_mono: v.style(ui.Style {
+            color: .Some(ink_hi),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
+        }),
+        keycap_box: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(27, 29, 36, 1.0)),
+            border: .Some(border_strong),
+            border_w: 1.0,
+            radius: 6.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(7.0, 3.0),
+        }),
+        keycap_txt: v.style(ui.Style {
+            color: .Some(ui.Color.srgb(212, 216, 226, 1.0)),
+            font: ui.Font { size_pt: 11.0, face: ui.FACE_TABULAR_MONO },
+        }),
+        btn_ghost: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(28, 30, 38, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(38, 41, 51, 1.0)),
+            pressed_bg: .Some(ui.Color.srgb(44, 48, 58, 1.0)),
+            border: .Some(border_subtle),
+            hover_border: .Some(border_strong),
+            border_w: 1.0,
+            color: .Some(ink_hi),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(10.0, 5.0),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM },
+            animate: true,
+        }),
+        btn_primary: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(235, 238, 245, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(255, 255, 255, 1.0)),
+            pressed_bg: .Some(ui.Color.srgb(210, 214, 224, 1.0)),
+            color: .Some(ui.Color.srgb(14, 16, 20, 1.0)),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(12.0, 6.0),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD },
+            animate: true,
+        }),
+        btn_danger: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(38, 22, 25, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(56, 28, 32, 1.0)),
+            border: .Some(ui.Color.srgb(88, 42, 48, 1.0)),
+            border_w: 1.0,
+            color: .Some(ui.Color.srgb(240, 146, 152, 1.0)),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(9.0, 5.0),
+            font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM },
+            animate: true,
+        }),
+        ws_pill: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(24, 26, 32, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(34, 37, 46, 1.0)),
+            border: .Some(border_subtle),
+            hover_border: .Some(border_strong),
+            border_w: 1.0,
+            color: .Some(ink_mid),
+            hover_color: .Some(ink_hi),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(10.0, 6.0),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
+            animate: true,
+        }),
+        ws_pill_active: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(236, 239, 246, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(255, 255, 255, 1.0)),
+            color: .Some(ui.Color.srgb(12, 13, 17, 1.0)),
+            radius: 7.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(10.0, 6.0),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
+            animate: true,
+        }),
+        badge_ok_box: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(20, 42, 32, 1.0)),
+            border: .Some(ui.Color.srgb(36, 84, 60, 1.0)),
+            border_w: 1.0,
+            corners: .Capsule,
+            pad: ui.Insets.xy(8.0, 2.5),
+        }),
+        badge_ok_txt: v.style(ui.Style {
+            color: .Some(ui.Color.srgb(112, 224, 164, 1.0)),
+            font: ui.Font { size_pt: 10.5, face: ui.FACE_MEDIUM },
+        }),
+        badge_warn_box: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(52, 34, 18, 1.0)),
+            border: .Some(ui.Color.srgb(112, 74, 34, 1.0)),
+            border_w: 1.0,
+            corners: .Capsule,
+            pad: ui.Insets.xy(8.0, 2.5),
+        }),
+        badge_warn_txt: v.style(ui.Style {
+            color: .Some(ui.Color.srgb(245, 190, 110, 1.0)),
+            font: ui.Font { size_pt: 10.5, face: ui.FACE_MEDIUM },
+        }),
+        warn_banner: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(34, 24, 18, 1.0)),
+            border: .Some(ui.Color.srgb(96, 64, 34, 1.0)),
+            border_w: 1.0,
+            radius: 10.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(14.0, 11.0),
+        }),
+        status_bar: v.style(ui.Style {
+            color: .Some(ink_lo),
+            font: ui.Font { size_pt: 11.0, face: ui.FACE_MONO },
+        }),
+    }
+}
+
+priv fn draw_pill(mut v: ui.View<Msg>, key: str, label: str, box_st: ui.StyleId, txt_st: ui.StyleId) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: box_st }) { mut v =>
+        v.text_box("t", label, .Hug, .Hug, txt_st)
+    }
+}
+
+priv fn tab_from_index(idx: u64) -> Tab {
+    match idx {
+        0 => Tab.Workspaces,
+        1 => Tab.Layout,
+        2 => Tab.Rules,
+        _ => Tab.Shortcuts,
+    }
+}
+
+priv fn layout_to_index(mode: bloodslides.engine.LayoutMode) -> u64 {
+    match mode {
+        bloodslides.engine.LayoutMode.Monocle => 0,
+        bloodslides.engine.LayoutMode.TileHorizontal => 1,
+        bloodslides.engine.LayoutMode.TileVertical => 2,
+    }
+}
+
+priv fn index_to_layout(idx: u64) -> bloodslides.engine.LayoutMode {
+    match idx {
+        0 => bloodslides.engine.LayoutMode.Monocle,
+        1 => bloodslides.engine.LayoutMode.TileHorizontal,
+        _ => bloodslides.engine.LayoutMode.TileVertical,
+    }
+}
+
+priv fn clamp_pad(v: i64) -> i64 {
+    if v < 0 { return 0 }
+    if v > 200 { return 200 }
+    v
+}
+
+priv fn refresh_menubar(s: AppState) needs { bloodslides.macos.MacWm } {
+    bloodslides.macos.MacWm.update_menubar(s.eng.active_workspace.to_i32(), occupied_mask(s.eng))
+}
+
+priv fn persist_session(s: AppState) needs { std.sys.Env, std.sys.Fs } {
+    let sess = bloodslides.engine.export_session(s.eng)
+    let _ = bloodslides.config.save_session(sess)
+}
+
+priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    refresh_menubar(s)
+    persist_session(s)
+    if !s.trusted {
+        return
+    }
+    let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
+    let ops = bloodslides.engine.compute_layout_ops(s.eng, screen, s.cfg.padding)
+    bloodslides.engine.apply_ops(ops)
+    bloodslides.engine.mark_parked_states(mut s.eng)
+}
+
+priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
+    if !s.trusted {
+        refresh_menubar(s)
+        return
+    }
+    let snaps = bloodslides.macos.snapshot_windows()
+    let changed = bloodslides.engine.sync_windows(mut s.eng, snaps, s.cfg.rules)
+    if changed || force_apply {
+        apply_current_layout(mut s)
+    } else {
+        refresh_menubar(s)
+    }
+}
+
+priv fn occupied_mask(eng: bloodslides.engine.WmEngine) -> i32 {
+    let mask: i32 = 0
+    for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
+        if bloodslides.engine.workspace_window_count(eng, ws) > 0 {
+            let bit: i32 = 1 << (ws - 1).to_i32()
+            mask = mask | bit
+        }
+    }
+    mask
+}
+
+priv fn show_ws_hud(s: AppState, subtitle: str) needs { bloodslides.macos.MacWm } {
+    let mask = occupied_mask(s.eng)
+    bloodslides.macos.show_hud(s.eng.active_workspace, mask, subtitle)
+}
+
+priv fn ws_hud_summary(s: AppState) -> str {
+    let ws = s.eng.active_workspace
+    let mode_lbl = bloodslides.engine.layout_label(bloodslides.engine.workspace_layout(s.eng, ws))
+    let cnt = bloodslides.engine.workspace_window_count(s.eng, ws)
+    if cnt == 1 {
+        return "Workspace $ws · $mode_lbl · 1 window"
+    }
+    "Workspace $ws · $mode_lbl · $cnt windows"
+}
+
+priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    match action {
+        bloodslides.macos.HotkeyAction.None => {}
+        bloodslides.macos.HotkeyAction.SwitchWorkspace { ws } => {
+            sync_and_apply(mut s, false)
+            bloodslides.engine.switch_workspace(mut s.eng, ws)
+            apply_current_layout(mut s)
+            s.status_msg = "workspace $ws"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
+        bloodslides.macos.HotkeyAction.MoveToWorkspace { ws } => {
+            sync_and_apply(mut s, false)
+            let fid = s.eng.focused_window_id
+            if fid != 0 {
+                if bloodslides.engine.move_window_to_workspace(mut s.eng, fid, ws) {
+                    apply_current_layout(mut s)
+                    s.status_msg = "moved window -> workspace $ws"
+                    show_ws_hud(s, "Moved window to Workspace $ws")
+                }
+            }
+        }
+        bloodslides.macos.HotkeyAction.FocusNext => {
+            sync_and_apply(mut s, false)
+            let next_id = bloodslides.engine.cycle_focus(mut s.eng, true)
+            if next_id != 0 {
+                apply_current_layout(mut s)
+                s.status_msg = "focused next window"
+                show_ws_hud(s, ws_hud_summary(s))
+            }
+        }
+        bloodslides.macos.HotkeyAction.FocusPrev => {
+            sync_and_apply(mut s, false)
+            let prev_id = bloodslides.engine.cycle_focus(mut s.eng, false)
+            if prev_id != 0 {
+                apply_current_layout(mut s)
+                s.status_msg = "focused previous window"
+                show_ws_hud(s, ws_hud_summary(s))
+            }
+        }
+        bloodslides.macos.HotkeyAction.ToggleLayout => {
+            let next = bloodslides.engine.toggle_active_layout(mut s.eng)
+            apply_current_layout(mut s)
+            let lbl = bloodslides.engine.layout_label(next)
+            s.status_msg = "ws ${s.eng.active_workspace} -> $lbl"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
+        bloodslides.macos.HotkeyAction.ToggleFloat => {
+            sync_and_apply(mut s, false)
+            let fid = s.eng.focused_window_id
+            if fid != 0 {
+                let _ = bloodslides.engine.toggle_floating(mut s.eng, fid)
+                apply_current_layout(mut s)
+                s.status_msg = "toggled float on focused window"
+                show_ws_hud(s, "Workspace ${s.eng.active_workspace} · Toggled Floating")
+            }
+        }
+        bloodslides.macos.HotkeyAction.RefreshLayout => {
+            sync_and_apply(mut s, true)
+            s.status_msg = "synced ${s.eng.windows.len()} windows"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
+    }
+}
+
+priv fn persist_config(mut s: AppState) needs { std.sys.Env, std.sys.Fs } {
+    if bloodslides.config.save_config(s.cfg) {
+        s.status_msg = "saved ~/.config/bloodslides/config.json"
+    } else {
+        s.status_msg = "failed to write config.json"
+    }
+}
+
+priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    match move msg {
+        Msg.Tick => {
+            loop {
+                let code = bloodslides.macos.MacWm.poll_hotkey()
+                if code == 0 {
+                    break
+                }
+                let action = bloodslides.macos.decode_hotkey(code)
+                handle_hotkey(mut s, action)
+            }
+            s.tick_counter += 1
+            if s.tick_counter % 12 == 0 {
+                sync_and_apply(mut s, false)
+            }
+            cmds.after(std.time.Duration { ns: 50_000_000 }, Msg.Tick)
+        }
+        Msg.SelectTab { idx } => {
+            s.active_tab = tab_from_index(idx)
+        }
+        Msg.RequestTrust => {
+            s.trusted = bloodslides.macos.MacWm.request_trust() != 0
+            if s.trusted {
+                sync_and_apply(mut s, true)
+                s.status_msg = "accessibility active"
+            } else {
+                s.status_msg = "enable bloodslides in System Settings -> Privacy -> Accessibility"
+            }
+        }
+        Msg.SwitchWorkspace { ws } => {
+            sync_and_apply(mut s, false)
+            bloodslides.engine.switch_workspace(mut s.eng, ws)
+            apply_current_layout(mut s)
+            s.status_msg = "workspace $ws"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
+        Msg.SetLayout { mode } => {
+            bloodslides.engine.set_active_layout(mut s.eng, mode)
+            apply_current_layout(mut s)
+            let lbl = bloodslides.engine.layout_label(mode)
+            s.status_msg = "ws ${s.eng.active_workspace} -> $lbl"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
+        Msg.CycleFocus { forward } => {
+            let _ = bloodslides.engine.cycle_focus(mut s.eng, forward)
+            apply_current_layout(mut s)
+        }
+        Msg.FocusWindow { id } => {
+            let _ = bloodslides.engine.focus_window_in_active(mut s.eng, id)
+            apply_current_layout(mut s)
+        }
+        Msg.ToggleFloat { id } => {
+            let _ = bloodslides.engine.toggle_floating(mut s.eng, id)
+            apply_current_layout(mut s)
+        }
+        Msg.MoveWindow { id, ws } => {
+            if bloodslides.engine.move_window_to_workspace(mut s.eng, id, ws) {
+                apply_current_layout(mut s)
+                s.status_msg = "moved window -> workspace $ws"
+            }
+        }
+        Msg.RefreshNow => {
+            sync_and_apply(mut s, true)
+            s.status_msg = "synced ${s.eng.windows.len()} windows"
+        }
+        Msg.ToggleFullBleed => {
+            s.cfg.padding.full_bleed = !s.cfg.padding.full_bleed
+            apply_current_layout(mut s)
+            persist_config(mut s)
+        }
+        Msg.AdjustGap { delta } => {
+            s.cfg.padding.inner_gap = clamp_pad(s.cfg.padding.inner_gap + delta)
+            apply_current_layout(mut s)
+        }
+        Msg.AdjustTop { delta } => {
+            s.cfg.padding.top = clamp_pad(s.cfg.padding.top + delta)
+            apply_current_layout(mut s)
+        }
+        Msg.AdjustBottom { delta } => {
+            s.cfg.padding.bottom = clamp_pad(s.cfg.padding.bottom + delta)
+            apply_current_layout(mut s)
+        }
+        Msg.AdjustLeft { delta } => {
+            s.cfg.padding.left = clamp_pad(s.cfg.padding.left + delta)
+            apply_current_layout(mut s)
+        }
+        Msg.AdjustRight { delta } => {
+            s.cfg.padding.right = clamp_pad(s.cfg.padding.right + delta)
+            apply_current_layout(mut s)
+        }
+        Msg.ResetPadding => {
+            s.cfg.padding = bloodslides.config.Padding {}
+            apply_current_layout(mut s)
+            persist_config(mut s)
+        }
+        Msg.SetRuleAppInput { value } => {
+            s.new_rule_app = move value
+        }
+        Msg.SetRuleWs { ws } => {
+            s.new_rule_ws = ws
+        }
+        Msg.ToggleRuleFloat => {
+            s.new_rule_float = !s.new_rule_float
+        }
+        Msg.AddRule => {
+            let clean = s.new_rule_app.trim()
+            if !clean.is_empty() {
+                s.cfg.rules.push(bloodslides.config.AppRule {
+                    app_name: clean,
+                    workspace: s.new_rule_ws,
+                    floating: s.new_rule_float,
+                })
+                s.new_rule_app = ""
+                persist_config(mut s)
+                sync_and_apply(mut s, false)
+            }
+        }
+        Msg.DeleteRule { idx } => {
+            if idx < s.cfg.rules.len() {
+                let kept: Vec<bloodslides.config.AppRule> = []
+                for i in 0..s.cfg.rules.len() {
+                    if i != idx {
+                        kept.push(bloodslides.config.AppRule {
+                            app_name: s.cfg.rules[i].app_name.clone(),
+                            workspace: s.cfg.rules[i].workspace,
+                            floating: s.cfg.rules[i].floating,
+                        })
+                    }
+                }
+                s.cfg.rules = move kept
+                persist_config(mut s)
+            }
+        }
+        Msg.SaveConfig => {
+            persist_config(mut s)
+        }
+    }
+}
+
+priv fn draw_stepper_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    value: i64,
+    move dec_msg: Msg,
+    move inc_msg: Msg,
+    st: HexStyles,
+) {
+    v.row(key, ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("t", label, .Hug, .Hug, st.text_primary)
+        v.row("ctl", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.button_styled("dec", "-", st.btn_ghost, move dec_msg)
+            v.text_box("val", "${value}px", .Hug, .Hug, st.text_mono)
+            v.button_styled("inc", "+", st.btn_ghost, move inc_msg)
+        }
+    }
+}
+
+priv fn draw_shortcut_row(mut v: ui.View<Msg>, key: str, keys_label: str, desc: str, st: HexStyles) {
+    v.row(key, ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("d", desc, .Hug, .Hug, st.text_primary)
+        draw_pill(mut v, "k", keys_label, st.keycap_box, st.keycap_txt)
+    }
+}
+
+priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
+    v.col("sidebar", ui.Box { w: .Fixed(208.0), h: .Fill, gap: 14.0, style: st.sidebar }) { mut v =>
+        v.row("brand_row", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text_box("brand_name", "bloodslides", .Hug, .Hug, st.brand_title)
+            if s.trusted {
+                draw_pill(mut v, "pill_ok", "Active", st.badge_ok_box, st.badge_ok_txt)
+            } else {
+                draw_pill(mut v, "pill_warn", "Locked", st.badge_warn_box, st.badge_warn_txt)
+            }
+        }
+
+        ui.kit.divider_h(mut v, "side_div1", .Dark)
+
+        v.col("nav", ui.Box { gap: 3.0 }) { mut v =>
+            v.button_box("nav_0", "Workspaces", .Fill, .Hug, if s.active_tab == Tab.Workspaces { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 0 })
+            v.button_box("nav_1", "Layout & Gaps", .Fill, .Hug, if s.active_tab == Tab.Layout { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 1 })
+            v.button_box("nav_2", "App Rules", .Fill, .Hug, if s.active_tab == Tab.Rules { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 2 })
+            v.button_box("nav_3", "Shortcuts", .Fill, .Hug, if s.active_tab == Tab.Shortcuts { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 3 })
+        }
+    }
+}
+
+priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
+    let active_ws = s.eng.active_workspace
+    let mode = bloodslides.engine.workspace_layout(s.eng, active_ws)
+
+    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("t", "Workspaces", .Hug, .Hug, st.pane_title)
+        v.button_styled("sync_btn", "Sync", st.btn_primary, Msg.RefreshNow)
+    }
+
+    v.col("ws_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
+        v.row("ws_row", ui.Box { gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("ws_pills", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
+                    let cnt = bloodslides.engine.workspace_window_count(s.eng, ws)
+                    let lbl = if cnt > 0 { "$ws · $cnt" } else { "$ws" }
+                    let pill_st = if ws == active_ws { st.ws_pill_active } else { st.ws_pill }
+                    v.button_styled("ws_$ws", lbl, pill_st, Msg.SwitchWorkspace { ws: ws })
+                }
+            }
+            draw_pill(mut v, "cap", "⌥ 1–9", st.keycap_box, st.keycap_txt)
+        }
+        ui.kit.divider_h(mut v, "ws_div", .Dark)
+        v.row("mode_row", ui.Box { gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            ui.kit.segments(
+                mut v,
+                "mode_seg",
+                ["Monocle", "Split H", "Split V"],
+                layout_to_index(mode),
+                246.0,
+                .Dark,
+                { idx => Msg.SetLayout { mode: index_to_layout(idx) } },
+            )
+            v.row("cycle_btns", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.button_styled("prev_w", "Prev", st.btn_ghost, Msg.CycleFocus { forward: false })
+                v.button_styled("next_w", "Next", st.btn_ghost, Msg.CycleFocus { forward: true })
+            }
+        }
+    }
+
+    v.col("win_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        v.row("win_hdr", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text_box("lbl", "WORKSPACE $active_ws", .Hug, .Hug, st.section_lbl)
+            draw_pill(mut v, "cap", "⌥ J / K", st.keycap_box, st.keycap_txt)
+        }
+        let count_in_ws = bloodslides.engine.workspace_window_count(s.eng, active_ws)
+        if count_in_ws == 0 {
+            v.text_box("empty", "No windows", .Hug, .Hug, st.text_secondary)
+        } else {
+            v.col("win_rows", ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..s.eng.windows.len() {
+                    if s.eng.windows[i].workspace == active_ws {
+                        let win_id = s.eng.windows[i].id
+                        let is_foc = win_id == s.eng.focused_window_id
+                        let is_flt = s.eng.windows[i].floating
+                        let row_st = if is_foc { st.row_item_active } else { st.row_item }
+                        let next_ws = if active_ws == 9 { 1 } else { active_ws + 1 }
+                        v.row("w_$win_id", ui.Box { gap: 10.0, align: .Center, justify: .SpaceBetween, style: row_st }) { mut v =>
+                            v.col("info", ui.Box { gap: 2.0 }) { mut v =>
+                                let tag = if is_foc { "● " } else { "" }
+                                let flt_tag = if is_flt { "  ·  Float" } else { "" }
+                                v.text("app", "$tag${s.eng.windows[i].app_name}$flt_tag", st.text_primary)
+                                v.text("ttl", s.eng.windows[i].title, st.text_secondary)
+                            }
+                            v.row("acts", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                v.button_styled("foc", "Focus", st.btn_ghost, Msg.FocusWindow { id: win_id })
+                                let flt_lbl = if is_flt { "Tile" } else { "Float" }
+                                v.button_styled("flt", flt_lbl, st.btn_ghost, Msg.ToggleFloat { id: win_id })
+                                v.button_styled("mv", "WS $next_ws", st.btn_ghost, Msg.MoveWindow { id: win_id, ws: next_ws })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_layout_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
+    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("t", "Layout & Gaps", .Hug, .Hug, st.pane_title)
+        v.row("hdr_acts", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+            v.button_styled("reset", "Reset", st.btn_ghost, Msg.ResetPadding)
+            v.button_styled("save", "Save", st.btn_primary, Msg.SaveConfig)
+        }
+    }
+
+    v.col("bleed_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        ui.kit.switch(
+            mut v,
+            "full_bleed_sw",
+            "Full-bleed",
+            s.cfg.padding.full_bleed,
+            Msg.ToggleFullBleed,
+            .Dark,
+        )
+    }
+
+    v.col("pad_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        draw_stepper_row(mut v, "p_top", "Top", s.cfg.padding.top, move Msg.AdjustTop { delta: -4 }, move Msg.AdjustTop { delta: 4 }, st)
+        ui.kit.divider_h(mut v, "pd1", .Dark)
+        draw_stepper_row(mut v, "p_bot", "Bottom", s.cfg.padding.bottom, move Msg.AdjustBottom { delta: -4 }, move Msg.AdjustBottom { delta: 4 }, st)
+        ui.kit.divider_h(mut v, "pd2", .Dark)
+        draw_stepper_row(mut v, "p_left", "Left", s.cfg.padding.left, move Msg.AdjustLeft { delta: -4 }, move Msg.AdjustLeft { delta: 4 }, st)
+        ui.kit.divider_h(mut v, "pd3", .Dark)
+        draw_stepper_row(mut v, "p_right", "Right", s.cfg.padding.right, move Msg.AdjustRight { delta: -4 }, move Msg.AdjustRight { delta: 4 }, st)
+        ui.kit.divider_h(mut v, "pd4", .Dark)
+        draw_stepper_row(mut v, "p_gap", "Inner Gap", s.cfg.padding.inner_gap, move Msg.AdjustGap { delta: -4 }, move Msg.AdjustGap { delta: 4 }, st)
+    }
+}
+
+priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
+    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("t", "App Rules", .Hug, .Hug, st.pane_title)
+        v.button_styled("save_r", "Save", st.btn_primary, Msg.SaveConfig)
+    }
+
+    v.col("add_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
+        v.field(
+            "rule_app_field",
+            "App name",
+            s.new_rule_app,
+            ui.FieldSpec {},
+            { move val => Msg.SetRuleAppInput { value: move val } },
+        )
+        v.row("ws_pick", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
+                let pill_st = if ws == s.new_rule_ws { st.ws_pill_active } else { st.ws_pill }
+                v.button_styled("rws_$ws", "$ws", pill_st, Msg.SetRuleWs { ws: ws })
+            }
+        }
+        v.row("add_foot", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            ui.kit.switch(mut v, "rule_flt_sw", "Floating", s.new_rule_float, Msg.ToggleRuleFloat, .Dark)
+            v.button_styled("add_btn", "Add", st.btn_primary, Msg.AddRule)
+        }
+    }
+
+    v.col("list_card", ui.Box { gap: 8.0, style: st.card }) { mut v =>
+        if s.cfg.rules.is_empty() {
+            v.text_box("empty_r", "No rules", .Hug, .Hug, st.text_secondary)
+        } else {
+            v.col("rules_col", ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..s.cfg.rules.len() {
+                    let flt_txt = if s.cfg.rules[i].floating { "Float" } else { "" }
+                    v.row("rule_$i", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween, style: st.row_item }) { mut v =>
+                        v.row("r_left", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.text_box("app", s.cfg.rules[i].app_name, .Hug, .Hug, st.text_primary)
+                            draw_pill(mut v, "ws", "WS ${s.cfg.rules[i].workspace}", st.keycap_box, st.keycap_txt)
+                            if !flt_txt.is_empty() {
+                                v.text_box("flt", flt_txt, .Hug, .Hug, st.text_secondary)
+                            }
+                        }
+                        v.button_styled("del", "Remove", st.btn_danger, Msg.DeleteRule { idx: i })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_shortcuts_pane(mut v: ui.View<Msg>, st: HexStyles) {
+    v.text_box("t", "Shortcuts", .Hug, .Hug, st.pane_title)
+
+    v.col("hk_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        draw_shortcut_row(mut v, "hk1", "⌥ 1–9", "Switch workspace", st)
+        ui.kit.divider_h(mut v, "hd1", .Dark)
+        draw_shortcut_row(mut v, "hk2", "⌥ ⇧ 1–9", "Move window", st)
+        ui.kit.divider_h(mut v, "hd2", .Dark)
+        draw_shortcut_row(mut v, "hk3", "⌥ J / K", "Cycle focus", st)
+        ui.kit.divider_h(mut v, "hd3", .Dark)
+        draw_shortcut_row(mut v, "hk4", "⌥ M", "Cycle layout", st)
+        ui.kit.divider_h(mut v, "hd4", .Dark)
+        draw_shortcut_row(mut v, "hk5", "⌥ F", "Toggle float", st)
+        ui.kit.divider_h(mut v, "hd5", .Dark)
+        draw_shortcut_row(mut v, "hk6", "⌥ R", "Sync layout", st)
+    }
+}
+
+priv fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    let st = make_hex_styles(mut v)
+
+    v.row("root", ui.Box { w: .Fill, h: .Fill, style: st.root_bg }) { mut v =>
+        draw_sidebar(s, mut v, st)
+        ui.kit.divider_v(mut v, "split_div", .Dark)
+
+        v.scroll("main_scroll", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: st.main_pane }) { mut v =>
+            if !s.trusted {
+                v.row("trust_banner", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween, style: st.warn_banner }) { mut v =>
+                    v.text_box("tb_t", "Accessibility required", .Hug, .Hug, st.text_primary)
+                    v.button_styled("grant_btn", "Grant Access", st.btn_primary, Msg.RequestTrust)
+                }
+            }
+
+            match s.active_tab {
+                Tab.Workspaces => draw_workspaces_pane(s, mut v, st),
+                Tab.Layout => draw_layout_pane(s, mut v, st),
+                Tab.Rules => draw_rules_pane(s, mut v, st),
+                Tab.Shortcuts => draw_shortcuts_pane(mut v, st),
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, bloodslides.macos.MacWm } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--restore" {
+            bloodslides.macos.MacWm.restore_all_parked()
+            return 0u8
+        }
+
+        let cfg = bloodslides.config.load_config()
+        let eng = bloodslides.engine.new_engine(cfg.default_monocle)
+        if bloodslides.config.load_session() is .Some(sess) {
+            bloodslides.engine.restore_session(mut eng, sess)
+        }
+        let trusted = bloodslides.macos.MacWm.is_trusted() != 0
+        let hk_count = bloodslides.macos.MacWm.register_hotkeys()
+        defer {
+            bloodslides.macos.MacWm.restore_all_parked()
+            bloodslides.macos.MacWm.unregister_hotkeys()
+        }
+
+        let state = AppState {
+            eng: move eng,
+            cfg: move cfg,
+            trusted: trusted,
+            hotkeys_count: hk_count,
+            active_tab: Tab.Workspaces,
+            tick_counter: 0,
+            status_msg: if trusted {
+                "ready · ⌥1–9 switch · ⌥M monocle/split · ⌥J/K cycle"
+            } else {
+                "waiting for macOS Accessibility permission"
+            },
+            new_rule_app: "",
+            new_rule_ws: 1,
+            new_rule_float: false,
+        }
+
+        if state.trusted {
+            sync_and_apply(mut state, false)
+        }
+        refresh_menubar(state)
+
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let started_tick = false
+
+        while r.next(
+            mut state,
+            { _s, mut sh => sh.window(ui.app.MAIN, "bloodslides", 880.0, 620.0) },
+            { _id, s, mut v => draw_app(s, mut v) },
+            { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
+        ) {
+            if !started_tick && r.is_open(ui.app.MAIN) {
+                started_tick = true
+                let _ = r.send(
+                    mut state,
+                    ui.app.MAIN,
+                    Msg.Tick,
+                    { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
+                )
+            }
+        }
+        0u8
+    }
+}

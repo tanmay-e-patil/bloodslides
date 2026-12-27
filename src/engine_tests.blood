@@ -1,0 +1,151 @@
+namespace bloodslides.engine
+
+priv fn make_snap(id: u64, app: str, title: str, focused: bool) -> bloodslides.macos.WindowSnapshot {
+    bloodslides.macos.WindowSnapshot {
+        id: id,
+        pid: id.to_i32(),
+        is_focused: focused,
+        app_name: app.clone(),
+        title: title.clone(),
+        frame: bloodslides.macos.Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 },
+    }
+}
+
+test "monocle_first_maximizes_all_active_windows_with_padding" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Docs", true),
+        make_snap(20, "Notes", "Todo", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
+    let pad = bloodslides.config.Padding { top: 10, bottom: 10, left: 12, right: 12, inner_gap: 8, full_bleed: false }
+    let ops = compute_layout_ops(eng, screen, pad)
+
+    assert ops.len() == 3
+    let expected = bloodslides.macos.Rect { x: 12.0, y: 35.0, w: 1416.0, h: 855.0 }
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: expected }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: expected }
+    assert ops[2] == WindowOp.Focus { id: 10 }
+}
+
+test "app_rules_assign_workspaces_and_park_inactive" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Safari", workspace: 1, floating: false },
+        bloodslides.config.AppRule { app_name: "Ghostty", workspace: 2, floating: false },
+        bloodslides.config.AppRule { app_name: "System Settings", workspace: 1, floating: true },
+    ]
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Home", true),
+        make_snap(20, "Ghostty", "zsh", false),
+        make_snap(30, "System Settings", "Display", false),
+    ]
+    let changed = sync_windows(mut eng, snaps, rules)
+    assert changed
+    assert workspace_window_count(eng, 1) == 2
+    assert workspace_window_count(eng, 2) == 1
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let pad = bloodslides.config.Padding {}
+    let ops = compute_layout_ops(eng, screen, pad)
+
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: screen }
+    assert ops[1] == WindowOp.Focus { id: 10 }
+    assert ops[2] == WindowOp.Park { id: 20 }
+    mark_parked_states(mut eng)
+
+    switch_workspace(mut eng, 2)
+    let ops2 = compute_layout_ops(eng, screen, pad)
+    assert ops2.len() == 4
+    assert ops2[0] == WindowOp.SetFrame { id: 20, rect: screen }
+    assert ops2[1] == WindowOp.Focus { id: 20 }
+    assert ops2[2] == WindowOp.Park { id: 10 }
+    assert ops2[3] == WindowOp.Park { id: 30 }
+    mark_parked_states(mut eng)
+
+    // Switch back to WS 1: floating window 30 must be unparked back to its saved frame!
+    switch_workspace(mut eng, 1)
+    let ops3 = compute_layout_ops(eng, screen, pad)
+    assert ops3.len() == 4
+    assert ops3[0] == WindowOp.SetFrame { id: 30, rect: bloodslides.macos.Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 } }
+    assert ops3[1] == WindowOp.SetFrame { id: 10, rect: screen }
+    assert ops3[2] == WindowOp.Focus { id: 10 }
+    assert ops3[3] == WindowOp.Park { id: 20 }
+}
+
+test "tile_horizontal_splits_evenly_with_inner_gap" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Left", true),
+        make_snap(20, "Ghostty", "Right", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let mode = toggle_active_layout(mut eng)
+    assert mode == LayoutMode.TileHorizontal
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1010.0, h: 800.0 }
+    let pad = bloodslides.config.Padding { top: 0, bottom: 0, left: 0, right: 0, inner_gap: 10, full_bleed: true }
+    let ops = compute_layout_ops(eng, screen, pad)
+
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 500.0, h: 800.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 510.0, y: 0.0, w: 500.0, h: 800.0 } }
+    assert ops[2] == WindowOp.Focus { id: 20 }
+    assert ops[3] == WindowOp.Focus { id: 10 }
+}
+
+test "cycle_focus_and_move_window" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "A", "1", true),
+        make_snap(20, "B", "2", false),
+        make_snap(30, "C", "3", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    assert cycle_focus(mut eng, true) == 20
+    assert cycle_focus(mut eng, true) == 30
+    assert cycle_focus(mut eng, true) == 10
+    assert cycle_focus(mut eng, false) == 30
+
+    let moved = move_window_to_workspace(mut eng, 30, 4)
+    assert moved
+    assert workspace_window_count(eng, 1) == 2
+    assert workspace_window_count(eng, 4) == 1
+}
+
+test "config_json_roundtrip" {
+    let cfg = bloodslides.config.default_config()
+    let encoded = std.json.encode(cfg)
+    let decoded = std.json.decode<bloodslides.config.WmConfig>(encoded)?
+    assert decoded.default_monocle == true
+    assert decoded.rules.len() == cfg.rules.len()
+    assert decoded.padding.inner_gap == 8
+}
+
+test "session_persists_workspaces_across_reload" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Docs", true),
+        make_snap(20, "Ghostty", "zsh", false),
+        make_snap(30, "Slack", "General", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let _ = move_window_to_workspace(mut eng, 20, 3)
+    let _ = move_window_to_workspace(mut eng, 30, 5)
+    switch_workspace(mut eng, 3)
+    let _ = toggle_active_layout(mut eng)
+
+    let encoded = std.json.encode(export_session(eng))
+    let decoded = std.json.decode<bloodslides.config.SessionState>(encoded)?
+
+    let eng2 = new_engine(true)
+    restore_session(mut eng2, decoded)
+    let _ = sync_windows(mut eng2, snaps, [])
+
+    assert eng2.active_workspace == 3
+    assert workspace_layout(eng2, 3) == LayoutMode.TileHorizontal
+    assert workspace_window_count(eng2, 1) == 1
+    assert workspace_window_count(eng2, 3) == 1
+    assert workspace_window_count(eng2, 5) == 1
+}

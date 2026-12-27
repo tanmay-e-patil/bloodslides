@@ -1,0 +1,498 @@
+namespace bloodslides.engine
+
+pub const WORKSPACE_COUNT: u64 = 9
+
+@derive(Copy, Eq)
+pub enum LayoutMode {
+    Monocle
+    TileHorizontal
+    TileVertical
+}
+
+pub fn layout_label(mode: LayoutMode) -> str {
+    match mode {
+        LayoutMode.Monocle => "Monocle",
+        LayoutMode.TileHorizontal => "Split H",
+        LayoutMode.TileVertical => "Split V",
+    }
+}
+
+pub fn next_layout(mode: LayoutMode) -> LayoutMode {
+    match mode {
+        LayoutMode.Monocle => LayoutMode.TileHorizontal,
+        LayoutMode.TileHorizontal => LayoutMode.TileVertical,
+        LayoutMode.TileVertical => LayoutMode.Monocle,
+    }
+}
+
+pub struct ManagedWindow {
+    pub id: u64
+    pub pid: i32
+    pub app_name: str
+    pub title: str
+    pub workspace: u64
+    pub floating: bool
+    pub parked: bool
+    pub last_frame: bloodslides.macos.Rect
+}
+
+@derive(Copy, Eq)
+pub struct WorkspaceState {
+    pub index: u64
+    pub layout: LayoutMode
+    pub focused_id: u64
+}
+
+@derive(Copy, Eq)
+pub enum WindowOp {
+    SetFrame { id: u64, rect: bloodslides.macos.Rect }
+    Park { id: u64 }
+    Focus { id: u64 }
+}
+
+pub struct WmEngine {
+    pub active_workspace: u64
+    pub workspaces: Vec<WorkspaceState>
+    pub windows: Vec<ManagedWindow>
+    pub focused_window_id: u64
+}
+
+pub fn new_engine(default_monocle: bool) -> WmEngine {
+    let mode = if default_monocle { LayoutMode.Monocle } else { LayoutMode.TileHorizontal }
+    let wss: Vec<WorkspaceState> = []
+    for i in 1..=WORKSPACE_COUNT {
+        wss.push(WorkspaceState {
+            index: i,
+            layout: mode,
+            focused_id: 0,
+        })
+    }
+    WmEngine {
+        active_workspace: 1,
+        workspaces: move wss,
+        windows: [],
+        focused_window_id: 0,
+    }
+}
+
+pub fn usable_rect(screen: bloodslides.macos.Rect, pad: bloodslides.config.Padding) -> bloodslides.macos.Rect {
+    let x = screen.x + pad.left.to_f64()
+    let y = screen.y + pad.top.to_f64()
+    let raw_w = screen.w - pad.left.to_f64() - pad.right.to_f64()
+    let raw_h = screen.h - pad.top.to_f64() - pad.bottom.to_f64()
+    let w = if raw_w < 100.0 { 100.0 } else { raw_w }
+    let h = if raw_h < 100.0 { 100.0 } else { raw_h }
+    bloodslides.macos.Rect { x: x, y: y, w: w, h: h }
+}
+
+priv fn match_rule(app_name: str, rules: Vec<bloodslides.config.AppRule>) -> Option<bloodslides.config.AppRule> {
+    let target = app_name.trim()
+    for i in 0..rules.len() {
+        if rules[i].app_name.trim() == target {
+            return .Some(bloodslides.config.AppRule {
+                app_name: rules[i].app_name.clone(),
+                workspace: rules[i].workspace,
+                floating: rules[i].floating,
+            })
+        }
+    }
+    .None
+}
+
+priv fn clamp_ws(ws: u64) -> u64 {
+    if ws < 1 { return 1 }
+    if ws > WORKSPACE_COUNT { return WORKSPACE_COUNT }
+    ws
+}
+
+pub fn find_window_index(eng: WmEngine, id: u64) -> Option<u64> {
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn workspace_layout(eng: WmEngine, ws: u64) -> LayoutMode {
+    let idx = clamp_ws(ws) - 1
+    eng.workspaces[idx].layout
+}
+
+pub fn workspace_window_count(eng: WmEngine, ws: u64) -> u64 {
+    let count: u64 = 0
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == ws {
+            count += 1
+        }
+    }
+    count
+}
+
+pub fn active_workspace_window_ids(eng: WmEngine) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == eng.active_workspace {
+            ids.push(eng.windows[i].id)
+        }
+    }
+    ids
+}
+
+/// Reconciles live macOS window snapshots with tracked workspaces and app rules.
+/// Returns `true` if any new window was added or assigned via a rule (meaning layout should apply).
+pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSnapshot>, rules: Vec<bloodslides.config.AppRule>) -> bool {
+    let changed = false
+    let alive_ids: Set<u64> = Set.new()
+    for i in 0..snapshots.len() {
+        alive_ids.insert(snapshots[i].id)
+    }
+
+    // Remove closed windows
+    let kept: Vec<ManagedWindow> = []
+    for i in 0..eng.windows.len() {
+        if alive_ids.contains(eng.windows[i].id) {
+            kept.push(ManagedWindow {
+                id: eng.windows[i].id,
+                pid: eng.windows[i].pid,
+                app_name: eng.windows[i].app_name.clone(),
+                title: eng.windows[i].title.clone(),
+                workspace: eng.windows[i].workspace,
+                floating: eng.windows[i].floating,
+                parked: eng.windows[i].parked,
+                last_frame: eng.windows[i].last_frame,
+            })
+        } else {
+            changed = true
+        }
+    }
+    eng.windows = move kept
+
+    // Update existing windows or register new ones
+    for i in 0..snapshots.len() {
+        let snap_id = snapshots[i].id
+        if find_window_index(eng, snap_id) is .Some(idx) {
+            eng.windows[idx].title = snapshots[i].title.clone()
+            eng.windows[idx].app_name = snapshots[i].app_name.clone()
+            if !eng.windows[idx].parked {
+                eng.windows[idx].last_frame = snapshots[i].frame
+            }
+            if snapshots[i].is_focused {
+                eng.focused_window_id = snap_id
+                let ws_idx = clamp_ws(eng.windows[idx].workspace) - 1
+                eng.workspaces[ws_idx].focused_id = snap_id
+            }
+        } else {
+            let target_ws = eng.active_workspace
+            let is_float = false
+            if match_rule(snapshots[i].app_name, rules) is .Some(rule) {
+                target_ws = clamp_ws(rule.workspace)
+                is_float = rule.floating
+            }
+            eng.windows.push(ManagedWindow {
+                id: snap_id,
+                pid: snapshots[i].pid,
+                app_name: snapshots[i].app_name.clone(),
+                title: snapshots[i].title.clone(),
+                workspace: target_ws,
+                floating: is_float,
+                parked: target_ws != eng.active_workspace,
+                last_frame: snapshots[i].frame,
+            })
+            let ws_idx = target_ws - 1
+            if snapshots[i].is_focused || eng.workspaces[ws_idx].focused_id == 0 {
+                eng.workspaces[ws_idx].focused_id = snap_id
+            }
+            if snapshots[i].is_focused {
+                eng.focused_window_id = snap_id
+            }
+            changed = true
+        }
+    }
+
+    ensure_workspace_focus(mut eng, eng.active_workspace)
+    changed
+}
+
+priv fn ensure_workspace_focus(mut eng: WmEngine, ws: u64) {
+    let ws_idx = clamp_ws(ws) - 1
+    let current = eng.workspaces[ws_idx].focused_id
+    if current != 0 {
+        if find_window_index(eng, current) is .Some(idx) {
+            if eng.windows[idx].workspace == ws {
+                return
+            }
+        }
+    }
+    let fallback: u64 = 0
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == ws {
+            fallback = eng.windows[i].id
+            break
+        }
+    }
+    eng.workspaces[ws_idx].focused_id = fallback
+    if ws == eng.active_workspace {
+        eng.focused_window_id = fallback
+    }
+}
+
+pub fn switch_workspace(mut eng: WmEngine, target_ws: u64) {
+    let ws = clamp_ws(target_ws)
+    eng.active_workspace = ws
+    ensure_workspace_focus(mut eng, ws)
+    eng.focused_window_id = eng.workspaces[ws - 1].focused_id
+}
+
+pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) -> bool {
+    let ws = clamp_ws(target_ws)
+    let .Some(idx) = find_window_index(eng, win_id) else { return false }
+    let old_ws = eng.windows[idx].workspace
+    if old_ws == ws {
+        return false
+    }
+    eng.windows[idx].workspace = ws
+    eng.workspaces[ws - 1].focused_id = win_id
+    ensure_workspace_focus(mut eng, old_ws)
+    true
+}
+
+pub fn focus_window_in_active(mut eng: WmEngine, win_id: u64) -> bool {
+    let .Some(idx) = find_window_index(eng, win_id) else { return false }
+    let ws = eng.windows[idx].workspace
+    eng.active_workspace = ws
+    eng.workspaces[ws - 1].focused_id = win_id
+    eng.focused_window_id = win_id
+    true
+}
+
+pub fn cycle_focus(mut eng: WmEngine, forward: bool) -> u64 {
+    let ids = active_workspace_window_ids(eng)
+    if ids.is_empty() {
+        return 0
+    }
+    let ws_idx = eng.active_workspace - 1
+    let cur = eng.workspaces[ws_idx].focused_id
+    let cur_pos_opt: Option<u64> = for i in 0..ids.len() {
+        if ids[i] == cur {
+            break .Some(i)
+        }
+    } else {
+        .None
+    }
+    let next_pos: u64 = match cur_pos_opt {
+        .None => 0,
+        .Some(cur_pos) => if forward {
+            (cur_pos + 1) % ids.len()
+        } else if cur_pos == 0 {
+            ids.len() - 1
+        } else {
+            cur_pos - 1
+        },
+    }
+    let next_id = ids[next_pos]
+    eng.workspaces[ws_idx].focused_id = next_id
+    eng.focused_window_id = next_id
+    next_id
+}
+
+pub fn toggle_active_layout(mut eng: WmEngine) -> LayoutMode {
+    let ws_idx = eng.active_workspace - 1
+    let next = next_layout(eng.workspaces[ws_idx].layout)
+    eng.workspaces[ws_idx].layout = next
+    next
+}
+
+pub fn set_active_layout(mut eng: WmEngine, mode: LayoutMode) {
+    let ws_idx = eng.active_workspace - 1
+    eng.workspaces[ws_idx].layout = mode
+}
+
+pub fn toggle_floating(mut eng: WmEngine, win_id: u64) -> bool {
+    let .Some(idx) = find_window_index(eng, win_id) else { return false }
+    eng.windows[idx].floating = !eng.windows[idx].floating
+    true
+}
+
+pub fn mark_parked_states(mut eng: WmEngine) {
+    for i in 0..eng.windows.len() {
+        eng.windows[i].parked = eng.windows[i].workspace != eng.active_workspace
+    }
+}
+
+priv fn clamp_floating_rect(saved: bloodslides.macos.Rect, viewport: bloodslides.macos.Rect) -> bloodslides.macos.Rect {
+    let w = if saved.w < 120.0 { 640.0 } else if saved.w > viewport.w { viewport.w } else { saved.w }
+    let h = if saved.h < 120.0 { 480.0 } else if saved.h > viewport.h { viewport.h } else { saved.h }
+    let max_x = viewport.x + viewport.w - w
+    let max_y = viewport.y + viewport.h - h
+    let x = if saved.x < viewport.x { viewport.x } else if saved.x > max_x { max_x } else { saved.x }
+    let y = if saved.y < viewport.y { viewport.y } else if saved.y > max_y { max_y } else { saved.y }
+    bloodslides.macos.Rect { x: x, y: y, w: w, h: h }
+}
+
+/// Computes the exact set of macOS window operations to realize the current workspace state.
+/// Active windows are restored & focused BEFORE inactive windows are parked to avoid empty-screen flashes.
+pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bloodslides.config.Padding) -> Vec<WindowOp> {
+    let ops: Vec<WindowOp> = []
+    let viewport = usable_rect(screen, pad)
+    let ws_idx = eng.active_workspace - 1
+    let mode = eng.workspaces[ws_idx].layout
+    let focused_id = eng.workspaces[ws_idx].focused_id
+
+    let managed_active: Vec<u64> = []
+    let inactive_ids: Vec<u64> = []
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace != eng.active_workspace {
+            inactive_ids.push(eng.windows[i].id)
+        } else if eng.windows[i].floating {
+            // Unpark floating windows back to their saved on-screen frame
+            if eng.windows[i].parked {
+                ops.push(WindowOp.SetFrame {
+                    id: eng.windows[i].id,
+                    rect: clamp_floating_rect(eng.windows[i].last_frame, viewport),
+                })
+            }
+        } else {
+            managed_active.push(eng.windows[i].id)
+        }
+    }
+
+    let n = managed_active.len()
+    if n > 0 {
+        match mode {
+            LayoutMode.Monocle => {
+                for i in 0..n {
+                    ops.push(WindowOp.SetFrame {
+                        id: managed_active[i],
+                        rect: viewport,
+                    })
+                }
+            }
+            LayoutMode.TileHorizontal => {
+                let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
+                let total_gap = gap * (n - 1).to_f64()
+                let cell_w = (viewport.w - total_gap) / n.to_f64()
+                let safe_w = if cell_w < 100.0 { 100.0 } else { cell_w }
+                for i in 0..n {
+                    let x = viewport.x + i.to_f64() * (safe_w + gap)
+                    ops.push(WindowOp.SetFrame {
+                        id: managed_active[i],
+                        rect: bloodslides.macos.Rect { x: x, y: viewport.y, w: safe_w, h: viewport.h },
+                    })
+                }
+            }
+            LayoutMode.TileVertical => {
+                let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
+                let total_gap = gap * (n - 1).to_f64()
+                let cell_h = (viewport.h - total_gap) / n.to_f64()
+                let safe_h = if cell_h < 100.0 { 100.0 } else { cell_h }
+                for i in 0..n {
+                    let y = viewport.y + i.to_f64() * (safe_h + gap)
+                    ops.push(WindowOp.SetFrame {
+                        id: managed_active[i],
+                        rect: bloodslides.macos.Rect { x: viewport.x, y: y, w: viewport.w, h: safe_h },
+                    })
+                }
+            }
+        }
+    }
+
+    // In split layouts, raise all visible windows so none stay hidden behind other apps
+    if mode != LayoutMode.Monocle {
+        for i in 0..n {
+            if managed_active[i] != focused_id {
+                ops.push(WindowOp.Focus { id: managed_active[i] })
+            }
+        }
+    }
+
+    // Focus the active workspace's focused window (or first active window if none set)
+    if focused_id != 0 {
+        ops.push(WindowOp.Focus { id: focused_id })
+    } else if n > 0 {
+        ops.push(WindowOp.Focus { id: managed_active[0] })
+    }
+
+    // Park inactive workspace windows last so transitions never flash an empty desktop
+    for i in 0..inactive_ids.len() {
+        ops.push(WindowOp.Park { id: inactive_ids[i] })
+    }
+
+    ops
+}
+
+pub fn apply_ops(ops: Vec<WindowOp>) needs { bloodslides.macos.MacWm } {
+    for i in 0..ops.len() {
+        match ops[i] {
+            WindowOp.Park { id } => {
+                let _ = bloodslides.macos.MacWm.park_window(id)
+            }
+            WindowOp.SetFrame { id, rect } => {
+                let _ = bloodslides.macos.MacWm.set_window_frame(id, rect.x, rect.y, rect.w, rect.h)
+            }
+            WindowOp.Focus { id } => {
+                let _ = bloodslides.macos.MacWm.focus_window(id)
+            }
+        }
+    }
+}
+
+priv fn layout_to_code(mode: LayoutMode) -> u64 {
+    match mode {
+        LayoutMode.Monocle => 0,
+        LayoutMode.TileHorizontal => 1,
+        LayoutMode.TileVertical => 2,
+    }
+}
+
+priv fn code_to_layout(code: u64) -> LayoutMode {
+    match code {
+        0 => LayoutMode.Monocle,
+        1 => LayoutMode.TileHorizontal,
+        _ => LayoutMode.TileVertical,
+    }
+}
+
+pub fn export_session(eng: WmEngine) -> bloodslides.config.SessionState {
+    let layouts: Vec<u64> = []
+    for i in 0..eng.workspaces.len() {
+        layouts.push(layout_to_code(eng.workspaces[i].layout))
+    }
+    let saved: Vec<bloodslides.config.SavedWindow> = []
+    for i in 0..eng.windows.len() {
+        saved.push(bloodslides.config.SavedWindow {
+            id: eng.windows[i].id,
+            app_name: eng.windows[i].app_name.clone(),
+            title: eng.windows[i].title.clone(),
+            workspace: eng.windows[i].workspace,
+            floating: eng.windows[i].floating,
+        })
+    }
+    bloodslides.config.SessionState {
+        active_workspace: eng.active_workspace,
+        layouts: move layouts,
+        windows: move saved,
+    }
+}
+
+pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState) {
+    eng.active_workspace = clamp_ws(sess.active_workspace)
+    let n_layouts = if sess.layouts.len() < eng.workspaces.len() { sess.layouts.len() } else { eng.workspaces.len() }
+    for i in 0..n_layouts {
+        eng.workspaces[i].layout = code_to_layout(sess.layouts[i])
+    }
+    eng.windows.clear()
+    for i in 0..sess.windows.len() {
+        let ws = clamp_ws(sess.windows[i].workspace)
+        eng.windows.push(ManagedWindow {
+            id: sess.windows[i].id,
+            pid: 0,
+            app_name: sess.windows[i].app_name.clone(),
+            title: sess.windows[i].title.clone(),
+            workspace: ws,
+            floating: sess.windows[i].floating,
+            parked: false,
+            last_frame: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+        })
+    }
+}

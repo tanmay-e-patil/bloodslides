@@ -2,4 +2,37 @@
 
 # bloodslides
 
-Created in [T3 Code](https://t3.codes).
+A **monocle-first**, AeroSpace-inspired virtual workspace window manager for macOS, written in the [Blood](https://blood-lang.org) programming language with a native GPU-accelerated GUI styled in the Hex design language.
+
+## Features
+
+- **Monocle-first workspaces (`1..9`)**: Active windows automatically maximize to fill your screen without macOS native fullscreen Spaces animations.
+- **AeroSpace-style instant switching**: Inactive workspace windows are parked at the screen corner and restored instantaneously on workspace switch.
+- **Flexible layouts per workspace**: Toggle any workspace between **Monocle**, **Split H**, and **Split V**, or mark individual windows as **Floating**.
+- **App-to-workspace rules**: Automatically route apps (e.g. `Safari`, `Ghostty`, `Slack`) to designated workspaces and floating states, saved to `~/.config/bloodslides/config.json`.
+- **Menu bar & Dock padding / Full-bleed**: Respect macOS `visibleFrame` or expand edge-to-edge with configurable outer padding and inner split gaps.
+- **Native Blood GUI (`pkg/ui`)**: Two-pane Hex-style dark desktop control center with squircle cards, hairline borders, tabular monospace keycaps, and spring-animated controls.
+
+## Global Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Option + 1..9` | Switch to Workspace `1..9` |
+| `Option + Shift + 1..9` | Move focused window to Workspace `1..9` |
+| `Option + J` / `Option + K` | Cycle next / previous window in the active workspace |
+| `Option + M` | Cycle workspace layout (`Monocle` -> `Split H` -> `Split V`) |
+| `Option + F` | Toggle Floating on the focused window |
+| `Option + R` | Sync windows & re-apply layout |
+
+## Build & Run
+
+Requires macOS 15+ (Apple Silicon) and the Blood toolchain (`~/.blood/bin/blood`):
+
+```sh
+blood test
+blood check && blood lint
+blood build bloodslides.main -o ./bloodslides
+./bloodslides
+```
+
+On first launch, click **Grant Access** in the top banner to enable macOS Accessibility permission (`System Settings -> Privacy & Security -> Accessibility`).
