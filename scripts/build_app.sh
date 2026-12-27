@@ -10,6 +10,18 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp ./bloodslides "$APP_DIR/Contents/MacOS/bloodslides"
 
+# Render the same artwork for Finder, Dock, and Retina displays.
+icon_tmp=$(mktemp -d)
+trap 'rm -rf "$icon_tmp"' EXIT
+iconset="$icon_tmp/bloodslides.iconset"
+mkdir "$iconset"
+sips -s format png assets/icon.svg --out "$icon_tmp/source.png" >/dev/null
+for size in 16 32 128 256 512; do
+    sips -Z "$size" "$icon_tmp/source.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -Z "$((size * 2))" "$icon_tmp/source.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$APP_DIR/Contents/Resources/bloodslides.icns"
+
 cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,6 +31,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
     <string>bloodslides</string>
     <key>CFBundleDisplayName</key>
     <string>bloodslides</string>
+    <key>CFBundleIconFile</key>
+    <string>bloodslides.icns</string>
     <key>CFBundleIdentifier</key>
     <string>com.bloodslides.app</string>
     <key>CFBundleVersion</key>
