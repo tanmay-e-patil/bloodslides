@@ -25,17 +25,6 @@ pub struct WmConfig {
 }
 
 pub fn default_config() -> WmConfig {
-    let rules: Vec<AppRule> = [
-        AppRule { app_name: "Safari", workspace: 1, floating: false },
-        AppRule { app_name: "Arc", workspace: 1, floating: false },
-        AppRule { app_name: "Google Chrome", workspace: 1, floating: false },
-        AppRule { app_name: "Terminal", workspace: 2, floating: false },
-        AppRule { app_name: "Ghostty", workspace: 2, floating: false },
-        AppRule { app_name: "iTerm2", workspace: 2, floating: false },
-        AppRule { app_name: "Slack", workspace: 3, floating: false },
-        AppRule { app_name: "Discord", workspace: 3, floating: false },
-        AppRule { app_name: "System Settings", workspace: 1, floating: true },
-    ]
     WmConfig {
         padding: Padding {
             top: 0,
@@ -46,7 +35,7 @@ pub fn default_config() -> WmConfig {
             full_bleed: false,
         },
         default_monocle: true,
-        rules: move rules,
+        rules: [],
     }
 }
 
