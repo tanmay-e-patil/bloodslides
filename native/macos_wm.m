@@ -367,7 +367,7 @@ static int32_t bs_get_window_rect(AXUIElementRef win, double *x, double *y, doub
     return 1;
 }
 
-static int32_t bs_collect_visible_window_ids(CGWindowID *out_ids, int32_t cap, int32_t *out_has_list) {
+static int32_t bs_collect_visible_window_ids(CGWindowID *out_ids, NSMutableSet<NSNumber *> *owners, int32_t cap, int32_t *out_has_list) {
     int32_t n = 0;
     if (out_has_list) *out_has_list = 0;
     CFArrayRef info = CGWindowListCopyWindowInfo(
@@ -391,6 +391,8 @@ static int32_t bs_collect_visible_window_ids(CGWindowID *out_ids, int32_t cap, i
             int64_t raw_wid = 0;
             if (CFNumberGetValue(wid_ref, kCFNumberSInt64Type, &raw_wid) && raw_wid > 0) {
                 out_ids[n++] = (CGWindowID)raw_wid;
+                NSNumber *owner = (__bridge NSNumber *)CFDictionaryGetValue(dict, kCGWindowOwnerPID);
+                if (owner) [owners addObject:owner];
             }
         }
     }
@@ -409,6 +411,9 @@ static int32_t bs_contains_wid(const CGWindowID *ids, int32_t count, CGWindowID 
 // (launch, activation, first window) before entering the Blood layout engine.
 static bool g_windows_dirty;
 static double g_retry_at;
+// Activation can precede both the first onscreen window and its AX object.
+static pid_t g_launch_pid;
+static double g_launch_start, g_launch_probe;
 static AXObserverRef g_front_observer;
 static pid_t g_observed_pid;
 
@@ -452,11 +457,23 @@ int32_t bs_poll_window_changes(void) {
         g_retry_at = 0;
         dirty = true;
     }
+    if (g_launch_pid && !dirty && CACurrentMediaTime() >= g_launch_probe) {
+        if (CACurrentMediaTime() - g_launch_start > 4) {
+            g_launch_pid = 0;
+        } else {
+            g_launch_probe = CACurrentMediaTime() + 0.032;
+            CGWindowID ids[1024];
+            NSMutableSet *owners = [NSMutableSet set];
+            bs_collect_visible_window_ids(ids, owners, 1024, NULL);
+            dirty = [owners containsObject:@(g_launch_pid)];
+        }
+    }
     return dirty;
 }
 
 int32_t bs_refresh_windows(void) {
     @autoreleasepool {
+        double scan_start = CACurrentMediaTime();
         uint64_t previous[BS_MAX_WINDOWS];
         int previous_count = g_window_count;
         for (int i = 0; i < previous_count; i++) previous[i] = g_windows[i].handle;
@@ -467,13 +484,17 @@ int32_t bs_refresh_windows(void) {
 
         CGWindowID visible_wids[1024];
         int32_t has_cg_list = 0;
-        int32_t visible_wid_count = bs_collect_visible_window_ids(visible_wids, 1024, &has_cg_list);
+        NSMutableSet *owners = [NSMutableSet set];
+        int32_t visible_wid_count = bs_collect_visible_window_ids(visible_wids, owners, 1024, &has_cg_list);
+        bool filter_owners = has_cg_list && owners.count && visible_wid_count < 1024;
 
         pid_t self_pid = getpid();
         NSWorkspace *ws = [NSWorkspace sharedWorkspace];
         NSRunningApplication *front_app = [ws frontmostApplication];
         pid_t front_pid = front_app ? front_app.processIdentifier : -1;
 
+        // Avoid blocking on AX while an application is still launching.
+        if (filter_owners && ![owners containsObject:@(front_pid)]) front_pid = -1;
         bs_observe_front(front_pid);
         uint64_t focused_handle = 0;
         if (front_pid > 0 && front_pid != self_pid) {
@@ -495,6 +516,7 @@ int32_t bs_refresh_windows(void) {
             pid_t pid = app.processIdentifier;
             if (pid == self_pid || pid <= 0) continue;
             if (app.isHidden) continue;
+            if (filter_owners && ![owners containsObject:@(pid)]) continue;
 
             AXUIElementRef app_ax = AXUIElementCreateApplication(pid);
             if (app_ax == NULL) continue;
@@ -585,10 +607,18 @@ int32_t bs_refresh_windows(void) {
                 CFRetain(win);
                 entry->ax_win = win;
                 g_window_count++;
+                if (g_launch_pid == pid) {
+                    os_log_info(OS_LOG_DEFAULT, "Bloodslides discovered pid=%d after %.1f ms",
+                                pid, (CACurrentMediaTime() - g_launch_start) * 1000);
+                    g_launch_pid = 0;
+                }
             }
             CFRelease(windows_ref);
         }
 
+        double scan_ms = (CACurrentMediaTime() - scan_start) * 1000;
+        if (scan_ms > 30 || previous_count != g_window_count)
+            os_log_info(OS_LOG_DEFAULT, "Bloodslides scan %.1f ms windows=%d", scan_ms, g_window_count);
         return g_window_count;
     }
 }
@@ -1312,7 +1342,8 @@ int32_t bs_register_hotkeys(void) {
         g_exit_hooks_installed = 1;
         atexit(bs_restore_all_parked);
         NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
-        for (NSString *name in @[NSWorkspaceDidLaunchApplicationNotification,
+        for (NSString *name in @[NSWorkspaceWillLaunchApplicationNotification,
+                                 NSWorkspaceDidLaunchApplicationNotification,
                                  NSWorkspaceDidActivateApplicationNotification,
                                  NSWorkspaceDidTerminateApplicationNotification,
                                  NSWorkspaceDidUnhideApplicationNotification]) {
@@ -1321,6 +1352,18 @@ int32_t bs_register_hotkeys(void) {
                 NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
                 if (app.processIdentifier == getpid() ||
                     app.activationPolicy != NSApplicationActivationPolicyRegular) return;
+                if ([note.name isEqual:NSWorkspaceWillLaunchApplicationNotification] ||
+                    [note.name isEqual:NSWorkspaceDidLaunchApplicationNotification] ||
+                    [note.name isEqual:NSWorkspaceDidActivateApplicationNotification]) {
+                    pid_t pid = app.processIdentifier;
+                    bool tracked = false;
+                    for (int i = 0; i < g_window_count; i++)
+                        if (g_windows[i].pid == pid) tracked = true;
+                    if (!tracked && pid > 0 && g_launch_pid != pid) {
+                        g_launch_pid = pid;
+                        g_launch_start = g_launch_probe = CACurrentMediaTime();
+                    }
+                }
                 g_windows_dirty = true;
                 g_retry_at = CACurrentMediaTime() + 0.08;
             }];

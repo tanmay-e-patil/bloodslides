@@ -650,6 +650,7 @@ pub fn compute_rebalance_ops(
         0.0
     }
 
+    let needs_adjustment = false
     let cursor = start
     let end_edge = start + span
     for i in 0..n {
@@ -657,6 +658,10 @@ pub fn compute_rebalance_ops(
         let raw_max = end_edge - sz
         let max_pos = if raw_max < start { start } else { raw_max }
         let pos = if cursor > max_pos { max_pos } else { cursor }
+        let actual_pos = if horizontal { actual_frames[i].x } else { actual_frames[i].y }
+        if abs_f64(actual_pos - pos) > 2.0 || abs_f64(actual_sizes[i] - sz) > 2.0 {
+            needs_adjustment = true
+        }
         let rect = if horizontal {
             bloodslides.macos.Rect { x: pos, y: viewport.y, w: sz, h: viewport.h }
         } else {
@@ -664,6 +669,11 @@ pub fn compute_rebalance_ops(
         }
         ops.push(WindowOp.SetFrame { id: managed_active[i], rect: rect })
         cursor = pos + sz + gap
+    }
+    // A fixed-width sibling may already have been accounted for. Ignore
+    // unrelated menu-bar clamping on the perpendicular axis.
+    if !needs_adjustment {
+        return []
     }
 
     let focused_id = eng.workspaces[ws_idx].focused_id

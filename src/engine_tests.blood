@@ -369,3 +369,20 @@ test "new_unassigned_app_in_empty_active_workspace_stays_monocle_until_second" {
     assert workspace_window_count(eng, 4) == 1
     assert workspace_layout(eng, 4) == LayoutMode.Monocle
 }
+
+test "preallocated_settings_split_does_not_animate_again_for_menu_bar" {
+    let eng = new_engine(false)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Helium", "Browser", false),
+        make_snap(20, "System Settings", "General", true),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 8, full_bleed: true }
+    let actual: Vec<bloodslides.macos.Rect> = [
+        bloodslides.macos.Rect { x: 0.0, y: 33.0, w: 764.0, h: 949.0 },
+        bloodslides.macos.Rect { x: 772.0, y: 33.0, w: 740.0, h: 949.0 },
+    ]
+    let ops = compute_rebalance_ops(eng, screen, pad, actual)
+    assert ops.is_empty()
+}
