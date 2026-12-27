@@ -53,26 +53,32 @@ static const CGFloat BSHudCellSize = 30.0;
 static const CGFloat BSHudStep = 34.0;
 static const CGFloat BSHudPadding = 6.0;
 
+static BOOL g_theme_is_hex = NO;
+static int32_t g_theme_mode_code = 0;
+
 @interface BSHudView : NSView
+- (void)applyThemeHex:(BOOL)isHex;
 - (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask;
 @end
 
 @implementation BSHudView {
     NSView *_selection;
     NSTextField *_digits[BSHudCount];
+    BOOL _isHex;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
 
+    _isHex = g_theme_is_hex;
     NSRect cell = NSMakeRect(BSHudPadding, BSHudPadding, BSHudCellSize, BSHudCellSize);
     NSRect markerFrame = NSOffsetRect(cell, (g_initial_workspace - 1) * BSHudStep, 0);
     // Keep one glass surface. The moving tint belongs to its foreground content.
     _selection = [[NSView alloc] initWithFrame:markerFrame];
     _selection.wantsLayer = YES;
     _selection.layer.cornerRadius = 4.0;
-    _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.06 alpha:0.85].CGColor;
+    [self applyThemeHex:_isHex];
     [self addSubview:_selection];
 
     for (int i = 0; i < BSHudCount; i++) {
@@ -87,6 +93,15 @@ static const CGFloat BSHudPadding = 6.0;
         _digits[i] = label;
     }
     return self;
+}
+
+- (void)applyThemeHex:(BOOL)isHex {
+    _isHex = isHex;
+    if (isHex) {
+        _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:0.93 green:0.94 blue:0.96 alpha:0.92].CGColor;
+    } else {
+        _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.06 alpha:0.85].CGColor;
+    }
 }
 
 - (void)slideSelectionToX:(CGFloat)x {
@@ -113,7 +128,9 @@ static const CGFloat BSHudPadding = 6.0;
         NSTextField *label = _digits[i];
         if (i + 1 == active) {
             [self slideSelectionToX:NSMinX(label.frame)];
-            label.textColor = NSColor.whiteColor;
+            label.textColor = _isHex
+                ? [NSColor colorWithSRGBRed:0.05 green:0.05 blue:0.07 alpha:1.0]
+                : NSColor.whiteColor;
         } else {
             label.textColor = (mask & (1 << i)) ? NSColor.labelColor : NSColor.secondaryLabelColor;
         }
@@ -134,6 +151,7 @@ static void bs_clear_snapshot(void);
 void bs_restore_all_parked(void);
 
 static NSMenuItem *g_snapshot_menu_item = nil;
+static NSMenuItem *g_theme_menu_items[3] = { nil, nil, nil };
 
 static BOOL bs_snapshot_animations_enabled(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -145,6 +163,13 @@ static void bs_sync_snapshot_menu_item(void) {
     if (g_snapshot_menu_item == nil) return;
     BOOL active = bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess();
     g_snapshot_menu_item.state = active ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+static void bs_sync_theme_menu_items(void) {
+    for (int i = 0; i < 3; i++) {
+        if (g_theme_menu_items[i] == nil) continue;
+        g_theme_menu_items[i].state = (g_theme_mode_code == i) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
 }
 
 @implementation BSMenuTarget
@@ -164,6 +189,14 @@ static void bs_sync_snapshot_menu_item(void) {
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     (void)menu;
     bs_sync_snapshot_menu_item();
+    bs_sync_theme_menu_items();
+}
+
+- (void)onSelectThemeMode:(NSMenuItem *)sender {
+    NSInteger tag = sender.tag;
+    if (tag >= 0 && tag <= 2) {
+        bs_push_hotkey_event((int32_t)(303 + tag));
+    }
 }
 
 - (void)onToggleSnapshots:(id)sender {
@@ -1548,23 +1581,29 @@ void bs_unregister_hotkeys(void) {
         for (int i = 0; i < 9; i++) {
             g_ws_menu_items[i] = nil;
         }
+        for (int i = 0; i < 3; i++) {
+            g_theme_menu_items[i] = nil;
+        }
+        g_snapshot_menu_item = nil;
     }
     bs_clear_snapshot();
 }
 
-static NSImage *bs_menubar_icon(void) {
+static NSImage *bs_menubar_icon(BOOL isHex) {
     static const CGFloat kMenuBarIconSize = 18.0;
-    NSImage *bundled = [[NSBundle mainBundle] imageForResource:@"bloodslides"];
-    if (bundled != nil) {
-        NSImage *icon = [bundled copy];
-        icon.size = NSMakeSize(kMenuBarIconSize, kMenuBarIconSize);
-        icon.accessibilityDescription = @"bloodslides";
-        [icon setTemplate:NO];
-        return icon;
+    if (!isHex) {
+        NSImage *bundled = [[NSBundle mainBundle] imageForResource:@"bloodslides"];
+        if (bundled != nil) {
+            NSImage *icon = [bundled copy];
+            icon.size = NSMakeSize(kMenuBarIconSize, kMenuBarIconSize);
+            icon.accessibilityDescription = @"bloodslides";
+            [icon setTemplate:NO];
+            return icon;
+        }
     }
 
-    // Fallback when launched as a raw binary outside bloodslides.app:
-    // matches assets/icon.svg (viewBox 0 0 128 128).
+    // Matches assets/icon.svg (viewBox 0 0 128 128).
+    // In Hex theme, renders as a monochrome black-and-white icon inspired by Hex.
     NSImage *icon = [NSImage imageWithSize:NSMakeSize(kMenuBarIconSize, kMenuBarIconSize)
                                    flipped:YES
                             drawingHandler:^BOOL(NSRect dstRect) {
@@ -1577,12 +1616,23 @@ static NSImage *bs_menubar_icon(void) {
         NSBezierPath *base = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(10, 10, 108, 108)
                                                              xRadius:25
                                                              yRadius:25];
-        NSGradient *grad = [[NSGradient alloc]
-            initWithStartingColor:[NSColor colorWithSRGBRed:0x32 / 255.0 green:0x19 / 255.0 blue:0x21 / 255.0 alpha:1.0]
-                      endingColor:[NSColor colorWithSRGBRed:0x10 / 255.0 green:0x0d / 255.0 blue:0x10 / 255.0 alpha:1.0]];
+        NSGradient *grad = isHex
+            ? [[NSGradient alloc]
+                initWithStartingColor:[NSColor colorWithSRGBRed:0x2c / 255.0 green:0x2d / 255.0 blue:0x31 / 255.0 alpha:1.0]
+                          endingColor:[NSColor colorWithSRGBRed:0x0b / 255.0 green:0x0c / 255.0 blue:0x0e / 255.0 alpha:1.0]]
+            : [[NSGradient alloc]
+                initWithStartingColor:[NSColor colorWithSRGBRed:0x32 / 255.0 green:0x19 / 255.0 blue:0x21 / 255.0 alpha:1.0]
+                          endingColor:[NSColor colorWithSRGBRed:0x10 / 255.0 green:0x0d / 255.0 blue:0x10 / 255.0 alpha:1.0]];
         [grad drawInBezierPath:base angle:90.0];
 
-        [[NSColor colorWithSRGBRed:1.0 green:0.0 blue:0x0f / 255.0 alpha:1.0] setFill];
+        if (isHex) {
+            [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.22] setStroke];
+            base.lineWidth = 3.0;
+            [base stroke];
+            [[NSColor colorWithSRGBRed:0xf5 / 255.0 green:0xf6 / 255.0 blue:0xf8 / 255.0 alpha:1.0] setFill];
+        } else {
+            [[NSColor colorWithSRGBRed:1.0 green:0.0 blue:0x0f / 255.0 alpha:1.0] setFill];
+        }
 
         CGMutablePathRef top = CGPathCreateMutable();
         CGPathMoveToPoint(top, NULL, 43, 44);
@@ -1617,6 +1667,32 @@ static NSImage *bs_menubar_icon(void) {
     return icon;
 }
 
+int32_t bs_local_hour(void) {
+    @autoreleasepool {
+        NSInteger hour = [NSCalendar.autoupdatingCurrentCalendar component:NSCalendarUnitHour
+                                                                  fromDate:NSDate.date];
+        return (int32_t)hour;
+    }
+}
+
+void bs_set_theme(int32_t is_hex, int32_t mode_code) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            BOOL nextHex = (is_hex != 0);
+            BOOL iconChanged = (g_theme_is_hex != nextHex);
+            g_theme_is_hex = nextHex;
+            g_theme_mode_code = mode_code;
+            if (g_status_item != nil && g_status_item.button != nil && (iconChanged || g_status_item.button.image == nil)) {
+                g_status_item.button.image = bs_menubar_icon(g_theme_is_hex);
+            }
+            if (g_hud_view != nil) {
+                [g_hud_view applyThemeHex:g_theme_is_hex];
+            }
+            bs_sync_theme_menu_items();
+        }
+    });
+}
+
 void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
@@ -1629,7 +1705,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
 
                 NSStatusBarButton *btn = g_status_item.button;
                 if (btn != nil) {
-                    NSImage *icon = bs_menubar_icon();
+                    NSImage *icon = bs_menubar_icon(g_theme_is_hex);
                     if (icon != nil) {
                         btn.image = icon;
                         btn.imagePosition = NSImageLeft;
@@ -1658,6 +1734,22 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 snapshots.target = g_menu_target;
                 [menu addItem:snapshots];
                 g_snapshot_menu_item = snapshots;
+
+                NSMenuItem *themeRoot = [[NSMenuItem alloc] initWithTitle:@"Theme" action:nil keyEquivalent:@""];
+                NSMenu *themeMenu = [[NSMenu alloc] initWithTitle:@"Theme"];
+                NSArray<NSString *> *themeTitles = @[ @"Blood", @"Hex", @"Auto (Schedule)" ];
+                for (int i = 0; i < 3; i++) {
+                    NSMenuItem *ti = [[NSMenuItem alloc] initWithTitle:themeTitles[i]
+                                                                action:@selector(onSelectThemeMode:)
+                                                         keyEquivalent:@""];
+                    ti.target = g_menu_target;
+                    ti.tag = i;
+                    [themeMenu addItem:ti];
+                    g_theme_menu_items[i] = ti;
+                }
+                themeRoot.submenu = themeMenu;
+                [menu addItem:themeRoot];
+                bs_sync_theme_menu_items();
 
                 NSMenuItem *syncItem = [[NSMenuItem alloc] initWithTitle:@"Sync Layout" action:@selector(onSyncLayout:) keyEquivalent:@""];
                 syncItem.target = g_menu_target;

@@ -17,11 +17,61 @@ pub struct AppRule {
     pub floating: bool = false
 }
 
+@derive(std.Json, Eq)
+pub struct ThemeConfig {
+    pub mode: str = "blood"
+    pub blood_start_hour: i64 = 0
+    pub blood_end_hour: i64 = 6
+}
+
 @derive(std.Json)
 pub struct WmConfig {
     pub padding: Padding = Padding {}
     pub default_monocle: bool = true
     pub rules: Vec<AppRule> = []
+    pub theme: ThemeConfig = ThemeConfig {}
+}
+
+pub fn normalize_hour(hour: i64) -> i64 {
+    let rem = hour % 24
+    if rem < 0 { rem + 24 } else { rem }
+}
+
+pub fn is_blood_hour(hour: i64, start_hour: i64, end_hour: i64) -> bool {
+    let h = normalize_hour(hour)
+    let s = normalize_hour(start_hour)
+    let e = normalize_hour(end_hour)
+    if s == e {
+        return false
+    }
+    if s < e {
+        return h >= s && h < e
+    }
+    h >= s || h < e
+}
+
+pub fn resolve_hex_theme(theme: ThemeConfig, local_hour: i64) -> bool {
+    if theme.mode == "hex" {
+        return true
+    }
+    if theme.mode == "auto" {
+        return !is_blood_hour(local_hour, theme.blood_start_hour, theme.blood_end_hour)
+    }
+    false
+}
+
+pub fn format_hour(hour: i64) -> str {
+    let h = normalize_hour(hour)
+    if h == 0 {
+        return "12:00 AM"
+    }
+    if h < 12 {
+        return "$h:00 AM"
+    }
+    if h == 12 {
+        return "12:00 PM"
+    }
+    "${h - 12}:00 PM"
 }
 
 pub fn default_config() -> WmConfig {
@@ -36,6 +86,7 @@ pub fn default_config() -> WmConfig {
         },
         default_monocle: true,
         rules: [],
+        theme: ThemeConfig {},
     }
 }
 
