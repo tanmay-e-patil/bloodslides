@@ -341,9 +341,11 @@ priv fn persist_session(s: AppState) needs { std.sys.Env, std.sys.Fs } {
 
 priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     refresh_menubar(s)
-    persist_session(s)
     if !s.trusted {
         return
+    }
+    if !s.eng.windows.is_empty() {
+        persist_session(s)
     }
     let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
     let ops = bloodslides.engine.compute_layout_ops(s.eng, screen, s.cfg.padding)

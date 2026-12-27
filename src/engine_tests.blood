@@ -13,11 +13,15 @@ priv fn make_snap(id: u64, app: str, title: str, focused: bool) -> bloodslides.m
 
 test "monocle_first_maximizes_all_active_windows_with_padding" {
     let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Safari", workspace: 1, floating: false },
+        bloodslides.config.AppRule { app_name: "Notes", workspace: 1, floating: false },
+    ]
     let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
         make_snap(10, "Safari", "Docs", true),
         make_snap(20, "Notes", "Todo", false),
     ]
-    let _ = sync_windows(mut eng, snaps, [])
+    let _ = sync_windows(mut eng, snaps, rules)
     let screen = bloodslides.macos.Rect { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
     let pad = bloodslides.config.Padding { top: 10, bottom: 10, left: 12, right: 12, inner_gap: 8, full_bleed: false }
     let ops = compute_layout_ops(eng, screen, pad)
@@ -82,8 +86,7 @@ test "tile_horizontal_splits_evenly_with_inner_gap" {
         make_snap(20, "Ghostty", "Right", false),
     ]
     let _ = sync_windows(mut eng, snaps, [])
-    let mode = toggle_active_layout(mut eng)
-    assert mode == LayoutMode.TileHorizontal
+    assert workspace_layout(eng, 1) == LayoutMode.TileHorizontal
 
     let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1010.0, h: 800.0 }
     let pad = bloodslides.config.Padding { top: 0, bottom: 0, left: 0, right: 0, inner_gap: 10, full_bleed: true }
@@ -148,4 +151,33 @@ test "session_persists_workspaces_across_reload" {
     assert workspace_window_count(eng2, 1) == 1
     assert workspace_window_count(eng2, 3) == 1
     assert workspace_window_count(eng2, 5) == 1
+}
+
+test "sticky_app_memory_survives_new_window_ids" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Helium", "Tab 1", true),
+        make_snap(20, "Rex", "dev", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    // Unassigned apps auto-split WS 1
+    assert workspace_layout(eng, 1) == LayoutMode.TileHorizontal
+
+    // Move Rex to WS 2 -> WS 1 drops to 1 window and returns to Monocle!
+    let _ = move_window_to_workspace(mut eng, 20, 2)
+    assert workspace_layout(eng, 1) == LayoutMode.Monocle
+
+    let encoded = std.json.encode(export_session(eng))
+    let decoded = std.json.decode<bloodslides.config.SessionState>(encoded)?
+
+    // Simulate app restart with brand-new window IDs (900, 901)
+    let eng2 = new_engine(true)
+    restore_session(mut eng2, decoded)
+    let restarted: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(900, "Helium", "Tab 2", true),
+        make_snap(901, "Rex", "fresh", false),
+    ]
+    let _ = sync_windows(mut eng2, restarted, [])
+    assert workspace_window_count(eng2, 1) == 1
+    assert workspace_window_count(eng2, 2) == 1
 }

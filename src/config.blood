@@ -103,11 +103,19 @@ pub struct SavedWindow {
     pub floating: bool
 }
 
+@derive(std.Json, Eq)
+pub struct AppWorkspacePref {
+    pub app_name: str
+    pub workspace: u64
+    pub floating: bool = false
+}
+
 @derive(std.Json)
 pub struct SessionState {
     pub active_workspace: u64 = 1
     pub layouts: Vec<u64> = []
     pub windows: Vec<SavedWindow> = []
+    pub app_prefs: Vec<AppWorkspacePref> = []
 }
 
 pub fn session_path() -> Option<str> needs { std.sys.Env } {

@@ -55,6 +55,8 @@ pub struct WmEngine {
     pub workspaces: Vec<WorkspaceState>
     pub windows: Vec<ManagedWindow>
     pub focused_window_id: u64
+    pub app_prefs: Vec<bloodslides.config.AppWorkspacePref>
+    pub ws1_auto_split: bool
 }
 
 pub fn new_engine(default_monocle: bool) -> WmEngine {
@@ -72,6 +74,8 @@ pub fn new_engine(default_monocle: bool) -> WmEngine {
         workspaces: move wss,
         windows: [],
         focused_window_id: 0,
+        app_prefs: [],
+        ws1_auto_split: false,
     }
 }
 
@@ -97,6 +101,50 @@ priv fn match_rule(app_name: str, rules: Vec<bloodslides.config.AppRule>) -> Opt
         }
     }
     .None
+}
+
+priv fn match_app_pref(app_name: str, prefs: Vec<bloodslides.config.AppWorkspacePref>) -> Option<bloodslides.config.AppWorkspacePref> {
+    let target = app_name.trim()
+    for i in 0..prefs.len() {
+        if prefs[i].app_name.trim() == target {
+            return .Some(bloodslides.config.AppWorkspacePref {
+                app_name: prefs[i].app_name.clone(),
+                workspace: prefs[i].workspace,
+                floating: prefs[i].floating,
+            })
+        }
+    }
+    .None
+}
+
+priv fn remember_app_pref(mut eng: WmEngine, app_name: str, ws: u64, floating: bool) {
+    let target = app_name.trim()
+    if target.is_empty() {
+        return
+    }
+    let cws = clamp_ws(ws)
+    for i in 0..eng.app_prefs.len() {
+        if eng.app_prefs[i].app_name.trim() == target {
+            eng.app_prefs[i].workspace = cws
+            eng.app_prefs[i].floating = floating
+            return
+        }
+    }
+    eng.app_prefs.push(bloodslides.config.AppWorkspacePref {
+        app_name: target,
+        workspace: cws,
+        floating: floating,
+    })
+}
+
+priv fn managed_count_in_ws(eng: WmEngine, ws: u64) -> u64 {
+    let count: u64 = 0
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == ws && !eng.windows[i].floating {
+            count += 1
+        }
+    }
+    count
 }
 
 priv fn clamp_ws(ws: u64) -> u64 {
@@ -169,6 +217,7 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
     eng.windows = move kept
 
     // Update existing windows or register new ones
+    let unassigned_added_to_ws1 = false
     for i in 0..snapshots.len() {
         let snap_id = snapshots[i].id
         if find_window_index(eng, snap_id) is .Some(idx) {
@@ -183,11 +232,18 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 eng.workspaces[ws_idx].focused_id = snap_id
             }
         } else {
-            let target_ws = eng.active_workspace
+            let target_ws: u64 = 1
             let is_float = false
+            let was_unassigned = false
             if match_rule(snapshots[i].app_name, rules) is .Some(rule) {
                 target_ws = clamp_ws(rule.workspace)
                 is_float = rule.floating
+            } else if match_app_pref(snapshots[i].app_name, eng.app_prefs) is .Some(pref) {
+                target_ws = clamp_ws(pref.workspace)
+                is_float = pref.floating
+            } else {
+                target_ws = 1
+                was_unassigned = true
             }
             eng.windows.push(ManagedWindow {
                 id: snap_id,
@@ -199,6 +255,9 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 parked: target_ws != eng.active_workspace,
                 last_frame: snapshots[i].frame,
             })
+            if was_unassigned && target_ws == 1 && !is_float {
+                unassigned_added_to_ws1 = true
+            }
             let ws_idx = target_ws - 1
             if snapshots[i].is_focused || eng.workspaces[ws_idx].focused_id == 0 {
                 eng.workspaces[ws_idx].focused_id = snap_id
@@ -208,6 +267,16 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
             }
             changed = true
         }
+    }
+
+    // Inbox auto-split: if multiple unassigned apps land in WS 1, split WS 1 so all are visible
+    let ws1_managed = managed_count_in_ws(eng, 1)
+    if unassigned_added_to_ws1 && ws1_managed >= 2 && eng.workspaces[0].layout == LayoutMode.Monocle {
+        eng.workspaces[0].layout = LayoutMode.TileHorizontal
+        eng.ws1_auto_split = true
+    } else if eng.ws1_auto_split && ws1_managed <= 1 {
+        eng.workspaces[0].layout = LayoutMode.Monocle
+        eng.ws1_auto_split = false
     }
 
     ensure_workspace_focus(mut eng, eng.active_workspace)
@@ -248,12 +317,19 @@ pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) 
     let ws = clamp_ws(target_ws)
     let .Some(idx) = find_window_index(eng, win_id) else { return false }
     let old_ws = eng.windows[idx].workspace
+    let app_name = eng.windows[idx].app_name.clone()
+    let is_flt = eng.windows[idx].floating
+    remember_app_pref(mut eng, app_name, ws, is_flt)
     if old_ws == ws {
         return false
     }
     eng.windows[idx].workspace = ws
     eng.workspaces[ws - 1].focused_id = win_id
     ensure_workspace_focus(mut eng, old_ws)
+    if old_ws == 1 && eng.ws1_auto_split && managed_count_in_ws(eng, 1) <= 1 {
+        eng.workspaces[0].layout = LayoutMode.Monocle
+        eng.ws1_auto_split = false
+    }
     true
 }
 
@@ -300,17 +376,27 @@ pub fn toggle_active_layout(mut eng: WmEngine) -> LayoutMode {
     let ws_idx = eng.active_workspace - 1
     let next = next_layout(eng.workspaces[ws_idx].layout)
     eng.workspaces[ws_idx].layout = next
+    if eng.active_workspace == 1 {
+        eng.ws1_auto_split = false
+    }
     next
 }
 
 pub fn set_active_layout(mut eng: WmEngine, mode: LayoutMode) {
     let ws_idx = eng.active_workspace - 1
     eng.workspaces[ws_idx].layout = mode
+    if eng.active_workspace == 1 {
+        eng.ws1_auto_split = false
+    }
 }
 
 pub fn toggle_floating(mut eng: WmEngine, win_id: u64) -> bool {
     let .Some(idx) = find_window_index(eng, win_id) else { return false }
     eng.windows[idx].floating = !eng.windows[idx].floating
+    let app_name = eng.windows[idx].app_name.clone()
+    let ws = eng.windows[idx].workspace
+    let is_flt = eng.windows[idx].floating
+    remember_app_pref(mut eng, app_name, ws, is_flt)
     true
 }
 
@@ -468,10 +554,19 @@ pub fn export_session(eng: WmEngine) -> bloodslides.config.SessionState {
             floating: eng.windows[i].floating,
         })
     }
+    let prefs: Vec<bloodslides.config.AppWorkspacePref> = []
+    for i in 0..eng.app_prefs.len() {
+        prefs.push(bloodslides.config.AppWorkspacePref {
+            app_name: eng.app_prefs[i].app_name.clone(),
+            workspace: eng.app_prefs[i].workspace,
+            floating: eng.app_prefs[i].floating,
+        })
+    }
     bloodslides.config.SessionState {
         active_workspace: eng.active_workspace,
         layouts: move layouts,
         windows: move saved,
+        app_prefs: move prefs,
     }
 }
 
@@ -480,6 +575,14 @@ pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState)
     let n_layouts = if sess.layouts.len() < eng.workspaces.len() { sess.layouts.len() } else { eng.workspaces.len() }
     for i in 0..n_layouts {
         eng.workspaces[i].layout = code_to_layout(sess.layouts[i])
+    }
+    eng.app_prefs.clear()
+    for i in 0..sess.app_prefs.len() {
+        eng.app_prefs.push(bloodslides.config.AppWorkspacePref {
+            app_name: sess.app_prefs[i].app_name.clone(),
+            workspace: clamp_ws(sess.app_prefs[i].workspace),
+            floating: sess.app_prefs[i].floating,
+        })
     }
     eng.windows.clear()
     for i in 0..sess.windows.len() {
