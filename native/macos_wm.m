@@ -159,10 +159,14 @@ void bs_restore_all_parked(void);
 
 - (void)onOpenApp:(id)sender {
     (void)sender;
+    bs_push_hotkey_event(301);
     [NSApp activateIgnoringOtherApps:YES];
-    for (NSWindow *w in [NSApp windows]) {
-        if (w != g_hud_panel) {
-            [w makeKeyAndOrderFront:nil];
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.title isEqualToString:@"bloodslides"]) continue;
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        if (window.isVisible) {
+            [window makeKeyAndOrderFront:nil];
+            break;
         }
     }
 }
@@ -174,12 +178,12 @@ void bs_restore_all_parked(void);
 
 - (void)onQuitApp:(id)sender {
     (void)sender;
-    bs_restore_all_parked();
-    [NSApp terminate:nil];
+    bs_push_hotkey_event(302);
 }
 
 @end
 
+static id g_command_monitor;
 static NSStatusItem *g_status_item = nil;
 static BSMenuTarget *g_menu_target = nil;
 static NSMenuItem *g_ws_menu_items[9] = {0};
@@ -1497,6 +1501,8 @@ void bs_unregister_hotkeys(void) {
         g_hud_view = nil;
     }
     if (g_status_item != nil) {
+        if (g_command_monitor) [NSEvent removeMonitor:g_command_monitor];
+        g_command_monitor = nil;
         [[NSStatusBar systemStatusBar] removeStatusItem:g_status_item];
         g_status_item = nil;
         g_menu_target = nil;
@@ -1576,6 +1582,8 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             if (g_status_item == nil) {
+                // The UI host can promote the app to a regular Dock application.
+                [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
                 g_initial_workspace = active_ws;
                 g_menu_target = [[BSMenuTarget alloc] init];
                 g_status_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
@@ -1631,6 +1639,23 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 [menu addItem:quitItem];
 
                 g_status_item.menu = menu;
+                // Accessory apps have no standard app menu. Blood also routes
+                // application termination and window close to the same message.
+                g_command_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                    handler:^NSEvent *(NSEvent *event) {
+                        if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) != NSEventModifierFlagCommand)
+                            return event;
+                        if ([event.charactersIgnoringModifiers isEqual:@"q"]) {
+                            [g_menu_target onQuitApp:nil];
+                            return nil;
+                        }
+                        if ([event.charactersIgnoringModifiers isEqual:@"w"] &&
+                            [NSApp.keyWindow.title isEqual:@"bloodslides"]) {
+                            [NSApp.keyWindow performClose:nil];
+                            return nil;
+                        }
+                        return event;
+                    }];
                 NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
                 if (![prefs boolForKey:@"requestedSnapshotAccess"]) {
                     [prefs setBool:YES forKey:@"requestedSnapshotAccess"];

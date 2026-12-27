@@ -43,6 +43,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
     <string>bloodslides</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>

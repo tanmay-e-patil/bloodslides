@@ -11,6 +11,7 @@ pub enum Tab {
 @derive(Eq)
 pub enum Msg {
     Tick
+    CloseControls
     SelectTab { idx: u64 }
     RequestTrust
     SwitchWorkspace { ws: u64 }
@@ -36,6 +37,7 @@ pub enum Msg {
 }
 
 pub struct AppState {
+    controls_visible: bool,
     pub eng: bloodslides.engine.WmEngine
     pub cfg: bloodslides.config.WmConfig
     pub trusted: bool
@@ -493,10 +495,22 @@ priv fn persist_config(mut s: AppState) needs { std.sys.Env, std.sys.Fs } {
 
 priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     match move msg {
+        Msg.CloseControls => {
+            s.controls_visible = false
+        }
         Msg.Tick => {
             loop {
                 let code = bloodslides.macos.MacWm.poll_hotkey()
                 if code == 0 {
+                    break
+                }
+                // Menu commands share the native event queue with shortcuts.
+                if code == 301 {
+                    s.controls_visible = true
+                    continue
+                }
+                if code == 302 {
+                    cmds.quit()
                     break
                 }
                 let action = bloodslides.macos.decode_hotkey(code, s.eng.active_workspace)
@@ -528,7 +542,6 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             if !s.pending_rebalance && (bloodslides.macos.MacWm.poll_window_changes() != 0 || s.tick_counter % 36 == 0) {
                 sync_and_apply(mut s, false)
             }
-            cmds.after(std.time.Duration { ns: 16_000_000 }, Msg.Tick)
         }
         Msg.SelectTab { idx } => {
             s.active_tab = tab_from_index(idx)
@@ -922,6 +935,7 @@ pub fn main() -> u8 {
         }
 
         let state = AppState {
+            controls_visible: !trusted,
             eng: move eng,
             cfg: move cfg,
             trusted: trusted,
@@ -947,24 +961,23 @@ pub fn main() -> u8 {
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        let started_tick = false
+        r.set_quit_policy(ui.app.QuitPolicy.Explicit)
 
         while r.next(
             mut state,
-            { _s, mut sh => sh.window(ui.app.MAIN, "bloodslides", 880.0, 620.0) },
+            { s, mut sh =>
+                sh.every("workspace", std.time.Duration { ns: 16_000_000 }, Msg.Tick)
+                sh.window_with(ui.app.MAIN, "bloodslides", ui.app.WindowSpec {
+                    kind: ui.app.WindowKind.Standard {
+                        initial_size: ui.app.Size { w: 880.0, h: 620.0 },
+                        visible: s.controls_visible,
+                    },
+                })
+                sh.on_close(Msg.CloseControls)
+            },
             { _id, s, mut v => draw_app(s, mut v) },
             { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
-        ) {
-            if !started_tick && r.is_open(ui.app.MAIN) {
-                started_tick = true
-                let _ = r.send(
-                    mut state,
-                    ui.app.MAIN,
-                    Msg.Tick,
-                    { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
-                )
-            }
-        }
+        ) {}
         0u8
     }
 }
