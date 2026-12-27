@@ -22,7 +22,7 @@ Package {
             c_sources: ["native/macos_wm.m"]
             include_dirs: ["native"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["ApplicationServices", "Carbon", "Cocoa", "CoreGraphics", "QuartzCore"]
+            frameworks: ["ApplicationServices", "Carbon", "Cocoa", "CoreGraphics", "QuartzCore", "ScreenCaptureKit"]
         }
     }
 }

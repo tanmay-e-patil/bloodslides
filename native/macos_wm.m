@@ -146,6 +146,12 @@ void bs_restore_all_parked(void);
     bs_push_hotkey_event(203);
 }
 
+- (void)onEnableSnapshots:(id)sender {
+    if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+    }
+}
+
 - (void)onSyncLayout:(id)sender {
     (void)sender;
     bs_push_hotkey_event(205);
@@ -715,6 +721,8 @@ typedef struct {
     bool place_once;
 } BSAnimItem;
 
+#import "snapshot.h"
+
 typedef struct {
     pid_t pid;
     AXUIElementRef app_ax;
@@ -762,6 +770,7 @@ static void bs_deactivate_anim_handle(uint64_t handle) {
 }
 
 static void bs_stop_animations_sync(void) {
+    bs_clear_overlay();
     pthread_mutex_lock(&g_anim_lock);
     g_anim_generation++;
     for (int32_t i = 0; i < g_anim_count; i++) {
@@ -930,6 +939,7 @@ int32_t bs_commit_frame_batch(int32_t animate) {
         double px = 0.0, py = 0.0;
         bs_get_parking_point(&px, &py);
 
+        bs_clear_overlay();
         // Freeze the old pass before sampling any windows. Otherwise a slow
         // AX read can let earlier windows run ahead of their new start frame.
         pthread_mutex_lock(&g_anim_lock);
@@ -1028,7 +1038,17 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             return 0;
         }
 
-        dispatch_async(g_anim_queue, ^{
+        bs_prepare_overlay(next_items, next_count, ^(BOOL snapshot) {
+          double presented = CACurrentMediaTime();
+          if (snapshot) {
+              os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot transition windows=%d", next_count);
+              uint64_t token = bs_overlay_generation;
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC),
+                             dispatch_get_main_queue(), ^{
+                  if (token == bs_overlay_generation) bs_clear_overlay();
+              });
+          }
+          dispatch_async(g_anim_queue, ^{
             bs_anim_restore_apps_on_queue();
 
             pid_t pids[BS_MAX_WINDOWS];
@@ -1063,9 +1083,34 @@ int32_t bs_commit_frame_batch(int32_t animate) {
 
             double start = CACurrentMediaTime();
             dispatch_apply(next_count, DISPATCH_APPLY_AUTO, ^(size_t index) {
-                bs_run_window(my_gen, (int)index, start, interval);
+                if (!snapshot) {
+                    bs_run_window(my_gen, (int)index, start, interval);
+                    return;
+                }
+                pthread_mutex_lock(&g_anim_lock);
+                BSAnimItem tile = g_anim_items[index];
+                bool valid = my_gen == g_anim_generation && tile.active;
+                if (valid) CFRetain(tile.ax_win);
+                pthread_mutex_unlock(&g_anim_lock);
+                if (!valid) return;
+                // Let the expanding clip cover most of the destination before
+                // the live window grows. Shrinking windows vacate space now.
+                if (!tile.place_once && tile.target.w * tile.target.h > tile.start.w * tile.start.h) {
+                    double delay = presented + BS_SNAPSHOT_DURATION * 0.48 - CACurrentMediaTime();
+                    if (delay > 0) usleep((useconds_t)(delay * 1e6));
+                }
+                pthread_mutex_lock(&g_anim_lock);
+                valid = my_gen == g_anim_generation && g_anim_items[index].active;
+                if (valid) g_anim_items[index].current = tile.target;
+                pthread_mutex_unlock(&g_anim_lock);
+                if (valid) bs_apply_ax_frame_step(tile.ax_win, tile.start, tile.target, true);
+                CFRelease(tile.ax_win);
             });
             bs_anim_restore_apps_on_queue();
+            if (snapshot) {
+                double remaining = presented + BS_SNAPSHOT_DURATION - CACurrentMediaTime();
+                if (remaining > 0) usleep((useconds_t)(remaining * 1e6));
+            }
             pthread_mutex_lock(&g_anim_lock);
             if (my_gen == g_anim_generation) {
                 for (int i = 0; i < g_anim_count; i++) {
@@ -1073,9 +1118,13 @@ int32_t bs_commit_frame_batch(int32_t animate) {
                     g_anim_items[i].ax_win = NULL;
                 }
                 g_anim_count = 0;
+                if (snapshot) dispatch_async(dispatch_get_main_queue(), ^{
+                    if (my_gen == g_anim_generation) bs_clear_overlay();
+                });
                 g_anim_done_pending = 1;
             }
             pthread_mutex_unlock(&g_anim_lock);
+          });
         });
 
         return 1;
@@ -1458,6 +1507,10 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 NSMenuItem *layoutItem = [[NSMenuItem alloc] initWithTitle:@"Cycle Layout" action:@selector(onToggleLayout:) keyEquivalent:@""];
                 layoutItem.target = g_menu_target;
                 [menu addItem:layoutItem];
+                NSMenuItem *snapshots = [[NSMenuItem alloc] initWithTitle:@"Enable Snapshot Animations…"
+                    action:@selector(onEnableSnapshots:) keyEquivalent:@""];
+                snapshots.target = g_menu_target;
+                [menu addItem:snapshots];
 
                 NSMenuItem *syncItem = [[NSMenuItem alloc] initWithTitle:@"Sync Layout" action:@selector(onSyncLayout:) keyEquivalent:@""];
                 syncItem.target = g_menu_target;
@@ -1480,6 +1533,14 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 [menu addItem:quitItem];
 
                 g_status_item.menu = menu;
+                NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+                if (![prefs boolForKey:@"requestedSnapshotAccess"]) {
+                    [prefs setBool:YES forKey:@"requestedSnapshotAccess"];
+                    if (!CGPreflightScreenCaptureAccess()) CGRequestScreenCaptureAccess();
+                }
+                BOOL captureAllowed = CGPreflightScreenCaptureAccess();
+                os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot permission=%d", captureAllowed);
+
             }
 
             if (g_status_item.button != nil) {
