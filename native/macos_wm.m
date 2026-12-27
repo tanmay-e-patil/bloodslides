@@ -13,6 +13,18 @@
 #import <unistd.h>
 #import <fcntl.h>
 #import <errno.h>
+#import <mach/mach_time.h>
+
+static void bs_sleep_until(double target_media_time) {
+    double now = CACurrentMediaTime();
+    double delta = target_media_time - now;
+    if (delta <= 0.0) return;
+    static mach_timebase_info_data_t s_tb = {0, 0};
+    if (s_tb.denom == 0) mach_timebase_info(&s_tb);
+    uint64_t delta_ns = (uint64_t)(delta * 1e9);
+    uint64_t delta_ticks = (delta_ns * (uint64_t)s_tb.denom) / (uint64_t)s_tb.numer;
+    mach_wait_until(mach_absolute_time() + delta_ticks);
+}
 
 // Private but standard macOS SPI used by AeroSpace/yabai/Hammerspoon to get stable CGWindowIDs.
 extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *identifier) __attribute__((weak_import));
@@ -188,6 +200,7 @@ static uint64_t g_hud_generation = 0;
 
 static void bs_push_hotkey_event(int32_t code);
 static void bs_clear_snapshot(void);
+static void bs_warm_shareable_content(void);
 void bs_restore_all_parked(void);
 
 static NSMenuItem *g_snapshot_menu_item = nil;
@@ -845,6 +858,7 @@ int32_t bs_refresh_windows(void) {
         double scan_ms = (CACurrentMediaTime() - scan_start) * 1000;
         if (scan_ms > 30 || previous_count != g_window_count)
             os_log_info(OS_LOG_DEFAULT, "Bloodslides scan %.1f ms windows=%d", scan_ms, g_window_count);
+        bs_warm_shareable_content();
         return g_window_count;
     }
 }
@@ -1098,6 +1112,28 @@ int32_t bs_poll_animation_done(void) {
     return done;
 }
 
+static uint64_t g_deferred_raises[BS_MAX_WINDOWS];
+static int32_t g_deferred_raise_count = 0;
+static uint64_t g_deferred_focus_handle = 0;
+
+static int32_t bs_raise_window_now(uint64_t handle);
+static int32_t bs_focus_window_now(uint64_t handle);
+
+static void bs_flush_deferred_focus(void) {
+    int32_t raise_count = g_deferred_raise_count;
+    uint64_t raises[BS_MAX_WINDOWS];
+    for (int32_t i = 0; i < raise_count; i++) raises[i] = g_deferred_raises[i];
+    uint64_t focus_h = g_deferred_focus_handle;
+    g_deferred_raise_count = 0;
+    g_deferred_focus_handle = 0;
+    for (int32_t i = 0; i < raise_count; i++) {
+        bs_raise_window_now(raises[i]);
+    }
+    if (focus_h != 0) {
+        bs_focus_window_now(focus_h);
+    }
+}
+
 // Each window advances on its own clock against a common start time.
 // Neither a busy AppKit main loop nor a sibling blocked in AX can hold
 // the next frame hostage. Skip missed deadlines instead of queueing writes.
@@ -1108,7 +1144,7 @@ static void bs_run_window(uint64_t generation, int index, double start, double i
     for (;;) {
         double now = CACurrentMediaTime();
         double deadline = start + (floor((now - start) / interval) + 1) * interval;
-        if (deadline > now) usleep((useconds_t)((deadline - now) * 1e6));
+        if (deadline > now) bs_sleep_until(deadline);
         now = CACurrentMediaTime();
         progress = bs_anim_progress(now - start, progress, BS_ANIM_DURATION);
         bool done = progress >= 1;
@@ -1330,16 +1366,25 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             return 0;
         }
 
-        bs_prepare_overlay(next_items, next_count, ^(BOOL snapshot) {
+        uint64_t focused_handle = 0;
+        for (int32_t i = 0; i < g_window_count; i++) {
+            if (g_windows[i].is_focused) { focused_handle = g_windows[i].handle; break; }
+        }
+        g_deferred_raise_count = 0;
+        g_deferred_focus_handle = 0;
+
+        bs_prepare_overlay(next_items, next_count, focused_handle, ^(BOOL snapshot) {
           double presented = CACurrentMediaTime();
           if (snapshot) {
               os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot transition windows=%d", next_count);
               uint64_t token = bs_overlay_generation;
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC),
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC),
                              dispatch_get_main_queue(), ^{
                   if (token == bs_overlay_generation) bs_clear_overlay();
               });
           }
+          // Flush any raise/focus calls deferred while capturing so z-order never flashes pre-split.
+          bs_flush_deferred_focus();
           dispatch_async(g_anim_queue, ^{
             bs_anim_restore_apps_on_queue();
 
@@ -1362,14 +1407,20 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             }
             pthread_mutex_unlock(&g_anim_lock);
 
-            for (int32_t i = 0; i < pid_count; i++) {
+            // Disable AXEnhancedUserInterface in parallel across PIDs.
+            BSAnimAppEnhanced enhanced_buf[BS_MAX_WINDOWS];
+            pid_t *pids_ptr = pids;
+            BSAnimAppEnhanced *enh_ptr = enhanced_buf;
+            dispatch_apply((size_t)pid_count, DISPATCH_APPLY_AUTO, ^(size_t pi) {
                 AXUIElementRef app_ax = NULL;
-                Boolean was_enh = bs_disable_enhanced_ui(pids[i], &app_ax);
-                if (app_ax != NULL && g_anim_app_count < BS_MAX_WINDOWS) {
-                    g_anim_apps[g_anim_app_count].pid = pids[i];
-                    g_anim_apps[g_anim_app_count].app_ax = app_ax;
-                    g_anim_apps[g_anim_app_count].was_enhanced = was_enh;
-                    g_anim_app_count++;
+                Boolean was_enh = bs_disable_enhanced_ui(pids_ptr[pi], &app_ax);
+                enh_ptr[pi].pid = pids_ptr[pi];
+                enh_ptr[pi].app_ax = app_ax;
+                enh_ptr[pi].was_enhanced = was_enh;
+            });
+            for (int32_t i = 0; i < pid_count; i++) {
+                if (enhanced_buf[i].app_ax != NULL && g_anim_app_count < BS_MAX_WINDOWS) {
+                    g_anim_apps[g_anim_app_count++] = enhanced_buf[i];
                 }
             }
 
@@ -1385,11 +1436,10 @@ int32_t bs_commit_frame_batch(int32_t animate) {
                 if (valid) CFRetain(tile.ax_win);
                 pthread_mutex_unlock(&g_anim_lock);
                 if (!valid) return;
-                // Let the expanding clip cover most of the destination before
-                // the live window grows. Shrinking windows vacate space now.
+                // With the fast-out curve, the expanding clip covers >85% of the destination
+                // by 38%, giving heavy apps ~85ms to finish reflowing before the fade begins.
                 if (!tile.place_once && tile.target.w * tile.target.h > tile.start.w * tile.start.h) {
-                    double delay = presented + BS_SNAPSHOT_DURATION * 0.48 - CACurrentMediaTime();
-                    if (delay > 0) usleep((useconds_t)(delay * 1e6));
+                    bs_sleep_until(presented + BS_SNAPSHOT_DURATION * 0.38);
                 }
                 pthread_mutex_lock(&g_anim_lock);
                 valid = my_gen == g_anim_generation && g_anim_items[index].active;
@@ -1400,8 +1450,7 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             });
             bs_anim_restore_apps_on_queue();
             if (snapshot) {
-                double remaining = presented + BS_SNAPSHOT_DURATION - CACurrentMediaTime();
-                if (remaining > 0) usleep((useconds_t)(remaining * 1e6));
+                bs_sleep_until(presented + BS_SNAPSHOT_DURATION);
             }
             pthread_mutex_lock(&g_anim_lock);
             if (my_gen == g_anim_generation) {
@@ -1448,13 +1497,23 @@ int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, dou
     return 1;
 }
 
-int32_t bs_raise_window(uint64_t handle) {
+static int32_t bs_raise_window_now(uint64_t handle) {
     BSWindowEntry *entry = bs_find_entry(handle);
     return entry && entry->ax_win &&
         AXUIElementPerformAction(entry->ax_win, kAXRaiseAction) == kAXErrorSuccess;
 }
 
-int32_t bs_focus_window(uint64_t handle) {
+int32_t bs_raise_window(uint64_t handle) {
+    if (bs_overlay_capturing) {
+        if (g_deferred_raise_count < BS_MAX_WINDOWS) {
+            g_deferred_raises[g_deferred_raise_count++] = handle;
+        }
+        return 1;
+    }
+    return bs_raise_window_now(handle);
+}
+
+static int32_t bs_focus_window_now(uint64_t handle) {
     @autoreleasepool {
         BSWindowEntry *entry = bs_find_entry(handle);
         if (entry == NULL || entry->ax_win == NULL) return 0;
@@ -1481,6 +1540,14 @@ int32_t bs_focus_window(uint64_t handle) {
         AXUIElementPerformAction(entry->ax_win, kAXRaiseAction);
         return 1;
     }
+}
+
+int32_t bs_focus_window(uint64_t handle) {
+    if (bs_overlay_capturing) {
+        g_deferred_focus_handle = handle;
+        return 1;
+    }
+    return bs_focus_window_now(handle);
 }
 
 int32_t bs_park_window(uint64_t handle) {
