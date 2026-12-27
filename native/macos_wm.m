@@ -1507,6 +1507,71 @@ void bs_unregister_hotkeys(void) {
     bs_clear_snapshot();
 }
 
+static NSImage *bs_menubar_icon(void) {
+    static const CGFloat kMenuBarIconSize = 18.0;
+    NSImage *bundled = [[NSBundle mainBundle] imageForResource:@"bloodslides"];
+    if (bundled != nil) {
+        NSImage *icon = [bundled copy];
+        icon.size = NSMakeSize(kMenuBarIconSize, kMenuBarIconSize);
+        icon.accessibilityDescription = @"bloodslides";
+        [icon setTemplate:NO];
+        return icon;
+    }
+
+    // Fallback when launched as a raw binary outside bloodslides.app:
+    // matches assets/icon.svg (viewBox 0 0 128 128).
+    NSImage *icon = [NSImage imageWithSize:NSMakeSize(kMenuBarIconSize, kMenuBarIconSize)
+                                   flipped:YES
+                            drawingHandler:^BOOL(NSRect dstRect) {
+        CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
+        if (ctx == NULL) return NO;
+
+        CGContextSaveGState(ctx);
+        CGContextScaleCTM(ctx, dstRect.size.width / 128.0, dstRect.size.height / 128.0);
+
+        NSBezierPath *base = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(10, 10, 108, 108)
+                                                             xRadius:25
+                                                             yRadius:25];
+        NSGradient *grad = [[NSGradient alloc]
+            initWithStartingColor:[NSColor colorWithSRGBRed:0x32 / 255.0 green:0x19 / 255.0 blue:0x21 / 255.0 alpha:1.0]
+                      endingColor:[NSColor colorWithSRGBRed:0x10 / 255.0 green:0x0d / 255.0 blue:0x10 / 255.0 alpha:1.0]];
+        [grad drawInBezierPath:base angle:90.0];
+
+        [[NSColor colorWithSRGBRed:1.0 green:0.0 blue:0x0f / 255.0 alpha:1.0] setFill];
+
+        CGMutablePathRef top = CGPathCreateMutable();
+        CGPathMoveToPoint(top, NULL, 43, 44);
+        CGPathAddQuadCurveToPoint(top, NULL, 43, 39, 49, 39);
+        CGPathAddLineToPoint(top, NULL, 79, 39);
+        CGPathAddQuadCurveToPoint(top, NULL, 85, 39, 85, 44);
+        CGPathCloseSubpath(top);
+        CGContextAddPath(ctx, top);
+        CGContextFillPath(ctx);
+        CGPathRelease(top);
+
+        CGMutablePathRef mid = CGPathCreateMutable();
+        CGPathMoveToPoint(mid, NULL, 37, 54);
+        CGPathAddQuadCurveToPoint(mid, NULL, 37, 48, 44, 48);
+        CGPathAddLineToPoint(mid, NULL, 84, 48);
+        CGPathAddQuadCurveToPoint(mid, NULL, 91, 48, 91, 54);
+        CGPathCloseSubpath(mid);
+        CGContextAddPath(ctx, mid);
+        CGContextFillPath(ctx);
+        CGPathRelease(mid);
+
+        NSBezierPath *front = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(31, 58, 66, 33)
+                                                              xRadius:10
+                                                              yRadius:10];
+        [front fill];
+
+        CGContextRestoreGState(ctx);
+        return YES;
+    }];
+    icon.accessibilityDescription = @"bloodslides";
+    [icon setTemplate:NO];
+    return icon;
+}
+
 void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
@@ -1517,9 +1582,8 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
 
                 NSStatusBarButton *btn = g_status_item.button;
                 if (btn != nil) {
-                    NSImage *icon = [NSImage imageWithSystemSymbolName:@"rectangle.stack.fill" accessibilityDescription:@"bloodslides"];
+                    NSImage *icon = bs_menubar_icon();
                     if (icon != nil) {
-                        [icon setTemplate:YES];
                         btn.image = icon;
                         btn.imagePosition = NSImageLeft;
                     }
