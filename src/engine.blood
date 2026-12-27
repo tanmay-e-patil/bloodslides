@@ -89,10 +89,32 @@ pub fn usable_rect(screen: bloodslides.macos.Rect, pad: bloodslides.config.Paddi
     bloodslides.macos.Rect { x: x, y: y, w: w, h: h }
 }
 
+priv fn ascii_lower(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn app_matches(app_name: str, pattern: str) -> bool {
+    let a = ascii_lower(app_name.trim())
+    let p = ascii_lower(pattern.trim())
+    if p.is_empty() {
+        return false
+    }
+    a == p || a.contains(p)
+}
+
 priv fn match_rule(app_name: str, rules: Vec<bloodslides.config.AppRule>) -> Option<bloodslides.config.AppRule> {
-    let target = app_name.trim()
     for i in 0..rules.len() {
-        if rules[i].app_name.trim() == target {
+        if app_matches(app_name, rules[i].app_name) {
             return .Some(bloodslides.config.AppRule {
                 app_name: rules[i].app_name.clone(),
                 workspace: rules[i].workspace,
@@ -101,6 +123,32 @@ priv fn match_rule(app_name: str, rules: Vec<bloodslides.config.AppRule>) -> Opt
         }
     }
     .None
+}
+
+/// Applies explicit App Rules to already-tracked windows (called on AddRule and Sync).
+pub fn apply_rules_to_existing(mut eng: WmEngine, rules: Vec<bloodslides.config.AppRule>) -> bool {
+    let moved_any = false
+    for i in 0..eng.windows.len() {
+        if match_rule(eng.windows[i].app_name, rules) is .Some(rule) {
+            let target_ws = clamp_ws(rule.workspace)
+            if eng.windows[i].workspace != target_ws || eng.windows[i].floating != rule.floating {
+                let old_ws = eng.windows[i].workspace
+                eng.windows[i].workspace = target_ws
+                eng.windows[i].floating = rule.floating
+                eng.workspaces[target_ws - 1].focused_id = eng.windows[i].id
+                ensure_workspace_focus(mut eng, old_ws)
+                moved_any = true
+            }
+        }
+    }
+    if moved_any {
+        ensure_workspace_focus(mut eng, eng.active_workspace)
+        if eng.ws1_auto_split && managed_count_in_ws(eng, 1) <= 1 {
+            eng.workspaces[0].layout = LayoutMode.Monocle
+            eng.ws1_auto_split = false
+        }
+    }
+    moved_any
 }
 
 priv fn match_app_pref(app_name: str, prefs: Vec<bloodslides.config.AppWorkspacePref>) -> Option<bloodslides.config.AppWorkspacePref> {

@@ -181,3 +181,21 @@ test "sticky_app_memory_survives_new_window_ids" {
     assert workspace_window_count(eng2, 1) == 1
     assert workspace_window_count(eng2, 2) == 1
 }
+
+test "app_rules_match_substring_case_insensitive_and_move_existing" {
+    let eng = new_engine(true)
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "T3 Code (Beta)", "bloodslides", true),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let _ = move_window_to_workspace(mut eng, 10, 3)
+    assert workspace_window_count(eng, 3) == 1
+
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "T3 Code", workspace: 4, floating: false },
+    ]
+    let moved = apply_rules_to_existing(mut eng, rules)
+    assert moved
+    assert workspace_window_count(eng, 3) == 0
+    assert workspace_window_count(eng, 4) == 1
+}

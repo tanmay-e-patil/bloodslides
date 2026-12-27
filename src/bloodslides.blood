@@ -451,6 +451,7 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             }
         }
         bloodslides.macos.HotkeyAction.RefreshLayout => {
+            let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
             sync_and_apply(mut s, true)
             s.status_msg = "synced ${s.eng.windows.len()} windows"
             show_ws_hud(s, ws_hud_summary(s))
@@ -528,6 +529,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             }
         }
         Msg.RefreshNow => {
+            let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
             sync_and_apply(mut s, true)
             s.status_msg = "synced ${s.eng.windows.len()} windows"
         }
@@ -580,7 +582,8 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 })
                 s.new_rule_app = ""
                 persist_config(mut s)
-                sync_and_apply(mut s, false)
+                let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
+                sync_and_apply(mut s, true)
             }
         }
         Msg.DeleteRule { idx } => {
