@@ -3,6 +3,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #import <pthread.h>
 #import <string.h>
 #import <unistd.h>
@@ -41,6 +42,7 @@ static int32_t g_queue_head = 0;
 static int32_t g_queue_tail = 0;
 
 enum { BSHudCount = 9 };
+static int32_t g_initial_workspace = 1;
 static const CGFloat BSHudCellSize = 30.0;
 static const CGFloat BSHudStep = 34.0;
 static const CGFloat BSHudPadding = 6.0;
@@ -59,7 +61,7 @@ static const CGFloat BSHudPadding = 6.0;
     if (!self) return nil;
 
     NSRect cell = NSMakeRect(BSHudPadding, BSHudPadding, BSHudCellSize, BSHudCellSize);
-    _selection = [[NSView alloc] initWithFrame:cell];
+    _selection = [[NSView alloc] initWithFrame:NSOffsetRect(cell, (g_initial_workspace - 1) * BSHudStep, 0)];
     _selection.wantsLayer = YES;
     _selection.layer.cornerRadius = 4.0;
     _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:0.80 green:0.10 blue:0.17 alpha:1].CGColor;
@@ -79,12 +81,30 @@ static const CGFloat BSHudPadding = 6.0;
     return self;
 }
 
+- (void)slideSelectionToX:(CGFloat)x {
+    if (NSMinX(_selection.frame) == x) return;
+
+    // Retarget from the visible position when another shortcut interrupts a slide.
+    CALayer *layer = _selection.layer;
+    CGFloat start = (layer.presentationLayer ?: layer).position.x;
+    [_selection setFrameOrigin:NSMakePoint(x, BSHudPadding)];
+    [layer removeAnimationForKey:@"workspaceSlide"];
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
+
+    CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:@"position.x"];
+    slide.fromValue = @(start);
+    slide.toValue = @(layer.position.x);
+    slide.duration = 0.18;
+    slide.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [layer addAnimation:slide forKey:@"workspaceSlide"];
+}
+
 - (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask {
     _selection.hidden = active < 1 || active > BSHudCount;
     for (int i = 0; i < BSHudCount; i++) {
         NSTextField *label = _digits[i];
         if (i + 1 == active) {
-            [_selection setFrameOrigin:NSMakePoint(NSMinX(label.frame), BSHudPadding)];
+            [self slideSelectionToX:NSMinX(label.frame)];
             label.textColor = NSColor.whiteColor;
         } else {
             label.textColor = (mask & (1 << i)) ? NSColor.labelColor : NSColor.secondaryLabelColor;
@@ -749,6 +769,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             if (g_status_item == nil) {
+                g_initial_workspace = active_ws;
                 g_menu_target = [[BSMenuTarget alloc] init];
                 g_status_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
 
@@ -864,7 +885,7 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 #if defined(__MAC_26_0)
                 if (@available(macOS 26.0, *)) {
                     NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localBounds];
-                    glass.style = NSGlassEffectViewStyleRegular;
+                    glass.style = NSGlassEffectViewStyleClear;
                     glass.cornerRadius = cornerRadius;
                     glass.contentView = view;
                     rootView = glass;
