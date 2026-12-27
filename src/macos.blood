@@ -21,6 +21,7 @@ pub struct WindowSnapshot {
 pub enum HotkeyAction {
     None
     SwitchWorkspace { ws: u64 }
+    SwitchPreviousWorkspace
     MoveToWorkspace { ws: u64 }
     FocusNext
     FocusPrev
@@ -70,6 +71,7 @@ pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
     if code == 207 && active > 1 {
         return HotkeyAction.SwitchWorkspace { ws: active - 1 }
     }
+    if code == 208 { return HotkeyAction.SwitchPreviousWorkspace }
     HotkeyAction.None
 }
 

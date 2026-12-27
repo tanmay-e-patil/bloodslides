@@ -4,7 +4,7 @@ set -eu
 BLOOD="${BLOOD:-$HOME/.blood/bin/blood}"
 APP_DIR="bloodslides.app"
 
-"$BLOOD" build bloodslides.main -o ./bloodslides
+"$BLOOD" build bloodslides.main --release -o ./bloodslides
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
@@ -59,6 +59,6 @@ if [ -z "$SIGN_ID" ]; then
     SIGN_ID="-"
 fi
 
-codesign --force --deep --sign "$SIGN_ID" "$APP_DIR"
+codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_DIR"
 echo "Signed $APP_DIR with: $SIGN_ID"
 echo "Built $APP_DIR (run with: open $APP_DIR)"

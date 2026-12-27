@@ -19,6 +19,7 @@ A **monocle-first**, AeroSpace-inspired virtual workspace window manager for mac
 |---|---|
 | Three-finger swipe left / right | Next / previous workspace, stopping at 1 and 9 |
 | `Option + 1..9` | Switch to Workspace `1..9` |
+| `Option + Tab` | Switch to previous workspace |
 | `Option + Shift + 1..9` | Move focused window to Workspace `1..9` |
 | `Option + J` / `Option + K` | Cycle next / previous window in the active workspace |
 | `Option + M` | Cycle workspace layout (`Monocle` -> `Split H` -> `Split V`) |

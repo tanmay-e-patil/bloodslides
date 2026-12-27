@@ -211,6 +211,34 @@ test "swipes_switch_one_workspace_without_wrapping" {
     assert bloodslides.macos.decode_hotkey(207, 4) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 3 }
     assert bloodslides.macos.decode_hotkey(206, WORKSPACE_COUNT) == bloodslides.macos.HotkeyAction.None
     assert bloodslides.macos.decode_hotkey(207, 1) == bloodslides.macos.HotkeyAction.None
+    assert bloodslides.macos.decode_hotkey(208, 4) == bloodslides.macos.HotkeyAction.SwitchPreviousWorkspace
+}
+
+test "switch_to_previous_workspace_toggles_back_and_forth" {
+    let eng = new_engine(true)
+    assert !switch_to_previous_workspace(mut eng)
+    assert eng.active_workspace == 1
+
+    switch_workspace(mut eng, 3)
+    assert eng.active_workspace == 3
+    assert eng.previous_workspace == 1
+
+    // Switching to the same workspace does not overwrite previous_workspace
+    switch_workspace(mut eng, 3)
+    assert eng.previous_workspace == 1
+
+    assert switch_to_previous_workspace(mut eng)
+    assert eng.active_workspace == 1
+    assert eng.previous_workspace == 3
+
+    assert switch_to_previous_workspace(mut eng)
+    assert eng.active_workspace == 3
+    assert eng.previous_workspace == 1
+
+    switch_workspace(mut eng, 5)
+    assert switch_to_previous_workspace(mut eng)
+    assert eng.active_workspace == 3
+    assert eng.previous_workspace == 5
 }
 
 test "rebalance_split_noop_when_windows_accept_equal_width" {

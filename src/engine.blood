@@ -52,6 +52,7 @@ pub enum WindowOp {
 
 pub struct WmEngine {
     pub active_workspace: u64
+    pub previous_workspace: u64
     pub workspaces: Vec<WorkspaceState>
     pub windows: Vec<ManagedWindow>
     pub focused_window_id: u64
@@ -71,6 +72,7 @@ pub fn new_engine(default_monocle: bool) -> WmEngine {
     }
     WmEngine {
         active_workspace: 1,
+        previous_workspace: 0,
         workspaces: move wss,
         windows: [],
         focused_window_id: 0,
@@ -366,9 +368,21 @@ priv fn ensure_workspace_focus(mut eng: WmEngine, ws: u64) {
 
 pub fn switch_workspace(mut eng: WmEngine, target_ws: u64) {
     let ws = clamp_ws(target_ws)
+    if ws != eng.active_workspace {
+        eng.previous_workspace = eng.active_workspace
+    }
     eng.active_workspace = ws
     ensure_workspace_focus(mut eng, ws)
     eng.focused_window_id = eng.workspaces[ws - 1].focused_id
+}
+
+pub fn switch_to_previous_workspace(mut eng: WmEngine) -> bool {
+    let prev = eng.previous_workspace
+    if prev == 0 || prev == eng.active_workspace {
+        return false
+    }
+    switch_workspace(mut eng, prev)
+    true
 }
 
 pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) -> bool {
@@ -394,6 +408,9 @@ pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) 
 pub fn focus_window_in_active(mut eng: WmEngine, win_id: u64) -> bool {
     let .Some(idx) = find_window_index(eng, win_id) else { return false }
     let ws = eng.windows[idx].workspace
+    if ws != eng.active_workspace {
+        eng.previous_workspace = eng.active_workspace
+    }
     eng.active_workspace = ws
     eng.workspaces[ws - 1].focused_id = win_id
     eng.focused_window_id = win_id
@@ -719,6 +736,7 @@ pub fn export_session(eng: WmEngine) -> bloodslides.config.SessionState {
 
 pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState) {
     eng.active_workspace = clamp_ws(sess.active_workspace)
+    eng.previous_workspace = 0
     let n_layouts = if sess.layouts.len() < eng.workspaces.len() { sess.layouts.len() } else { eng.workspaces.len() }
     for i in 0..n_layouts {
         eng.workspaces[i].layout = code_to_layout(sess.layouts[i])

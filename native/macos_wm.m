@@ -862,6 +862,8 @@ int32_t bs_register_hotkeys(void) {
     bs_add_hotkey(kVK_ANSI_F, optionKey, 204);
     // Option + R -> refresh & re-apply layout
     bs_add_hotkey(kVK_ANSI_R, optionKey, 205);
+    // Option + Tab -> switch to previous workspace
+    bs_add_hotkey(kVK_Tab, optionKey, 208);
 
     bs_start_swipes();
     g_hotkeys_registered = 1;

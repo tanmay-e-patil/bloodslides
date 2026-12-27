@@ -407,6 +407,14 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             s.status_msg = "workspace $ws"
             show_ws_hud(s, ws_hud_summary(s))
         }
+        bloodslides.macos.HotkeyAction.SwitchPreviousWorkspace => {
+            sync_and_apply(mut s, false)
+            if bloodslides.engine.switch_to_previous_workspace(mut s.eng) {
+                apply_current_layout(mut s)
+                s.status_msg = "workspace ${s.eng.active_workspace}"
+                show_ws_hud(s, ws_hud_summary(s))
+            }
+        }
         bloodslides.macos.HotkeyAction.MoveToWorkspace { ws } => {
             sync_and_apply(mut s, false)
             let fid = s.eng.focused_window_id
@@ -816,6 +824,8 @@ priv fn draw_shortcuts_pane(mut v: ui.View<Msg>, st: HexStyles) {
 
     v.col("hk_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         draw_shortcut_row(mut v, "hk1", "⌥ 1–9", "Switch workspace", st)
+        ui.kit.divider_h(mut v, "hd_prev", .Dark)
+        draw_shortcut_row(mut v, "hk_prev", "⌥ Tab", "Previous workspace", st)
         ui.kit.divider_h(mut v, "hd_swipe", .Dark)
         draw_shortcut_row(mut v, "swipe", "3 fingers ← / →", "Next / previous workspace", st)
         ui.kit.divider_h(mut v, "hd1", .Dark)
