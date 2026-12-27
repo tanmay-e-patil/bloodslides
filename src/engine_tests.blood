@@ -536,3 +536,110 @@ test "theme_config_json_defaults_and_roundtrip" {
     let decoded = std.json.decode<bloodslides.config.WmConfig>(encoded)?
     assert decoded.theme == cfg.theme
 }
+
+test "activating_existing_window_on_other_workspace_switches_to_it" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Helium", workspace: 1, floating: false },
+        bloodslides.config.AppRule { app_name: "Rex", workspace: 2, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Docs", true),
+        make_snap(20, "Rex", "zsh", false),
+    ], rules)
+    mark_parked_states(mut eng)
+
+    // Switch to WS 2 where Rex is focused
+    switch_workspace(mut eng, 2)
+    mark_parked_states(mut eng)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Docs", false),
+        make_snap(20, "Rex", "zsh", true),
+    ], rules)
+    assert eng.active_workspace == 2
+
+    // Clicking a web link in Rex activates Helium on WS 1
+    let changed = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Link Tab", true),
+        make_snap(20, "Rex", "zsh", false),
+    ], rules)
+    assert changed
+    assert eng.active_workspace == 1
+    assert eng.previous_workspace == 2
+    assert eng.focused_window_id == 10
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let pad = bloodslides.config.Padding {}
+    let ops = compute_layout_ops(eng, screen, pad)
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: screen }
+    assert ops[1] == WindowOp.Focus { id: 10 }
+    assert ops[2] == WindowOp.Park { id: 20 }
+}
+
+test "switching_to_empty_workspace_does_not_snap_back_to_stale_focus" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Rex", workspace: 2, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [make_snap(20, "Rex", "zsh", true)], rules)
+    mark_parked_states(mut eng)
+    assert eng.active_workspace == 2
+
+    // Switch to empty WS 3: Rex remains macOS's frontmost app until another app activates
+    switch_workspace(mut eng, 3)
+    mark_parked_states(mut eng)
+    let changed = sync_windows(mut eng, [make_snap(20, "Rex", "zsh", true)], rules)
+    assert !changed
+    assert eng.active_workspace == 3
+}
+
+test "closing_last_window_on_workspace_does_not_switch_to_fallback_focus" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Helium", workspace: 1, floating: false },
+        bloodslides.config.AppRule { app_name: "Rex", workspace: 2, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Docs", false),
+        make_snap(20, "Rex", "zsh", true),
+    ], rules)
+    mark_parked_states(mut eng)
+    assert eng.active_workspace == 2
+
+    // Closing Rex causes macOS to fall back focus to Helium on WS 1; stay on WS 2
+    let changed = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Docs", true),
+    ], rules)
+    assert changed
+    assert eng.active_workspace == 2
+}
+
+test "activating_parked_floating_window_unparks_and_switches_to_its_workspace" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Notes", workspace: 1, floating: true },
+        bloodslides.config.AppRule { app_name: "Rex", workspace: 2, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Notes", "Scratch", false),
+        make_snap(20, "Rex", "zsh", true),
+    ], rules)
+    mark_parked_states(mut eng)
+    assert eng.active_workspace == 2
+
+    let changed = sync_windows(mut eng, [
+        make_snap(10, "Notes", "Scratch", true),
+        make_snap(20, "Rex", "zsh", false),
+    ], rules)
+    assert changed
+    assert eng.active_workspace == 1
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let pad = bloodslides.config.Padding {}
+    let ops = compute_layout_ops(eng, screen, pad)
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 } }
+    assert ops[1] == WindowOp.Focus { id: 10 }
+    assert ops[2] == WindowOp.Park { id: 20 }
+}

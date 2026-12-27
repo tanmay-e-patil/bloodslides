@@ -57,6 +57,7 @@ pub struct WmEngine {
     pub workspaces: Vec<WorkspaceState>
     pub windows: Vec<ManagedWindow>
     pub focused_window_id: u64
+    pub last_observed_focused_id: u64
     pub app_prefs: Vec<bloodslides.config.AppWorkspacePref>
 }
 
@@ -77,6 +78,7 @@ pub fn new_engine(default_monocle: bool) -> WmEngine {
         workspaces: move wss,
         windows: [],
         focused_window_id: 0,
+        last_observed_focused_id: 0,
         app_prefs: [],
     }
 }
@@ -264,6 +266,7 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
     }
 
     // Remove closed windows
+    let removed_any = false
     let kept: Vec<ManagedWindow> = []
     for i in 0..eng.windows.len() {
         if alive_ids.contains(eng.windows[i].id) {
@@ -279,6 +282,7 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
             })
         } else {
             changed = true
+            removed_any = true
         }
     }
     eng.windows = move kept
@@ -288,8 +292,14 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
     let unassigned_added_to_active = false
     let follow_ws: u64 = 0
     let follow_win_id: u64 = 0
+    let follow_win_is_new = false
+    let prev_observed_focus = eng.last_observed_focused_id
+    let observed_focus: u64 = 0
     for i in 0..snapshots.len() {
         let snap_id = snapshots[i].id
+        if snapshots[i].is_focused {
+            observed_focus = snap_id
+        }
         if find_window_index(eng, snap_id) is .Some(idx) {
             eng.windows[idx].title = snapshots[i].title.clone()
             eng.windows[idx].app_name = snapshots[i].app_name.clone()
@@ -297,9 +307,19 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 eng.windows[idx].last_frame = snapshots[i].frame
             }
             if snapshots[i].is_focused {
-                eng.focused_window_id = snap_id
-                let ws_idx = clamp_ws(eng.windows[idx].workspace) - 1
+                let win_ws = clamp_ws(eng.windows[idx].workspace)
+                let ws_idx = win_ws - 1
                 eng.workspaces[ws_idx].focused_id = snap_id
+                if win_ws == active_ws {
+                    eng.focused_window_id = snap_id
+                } else if !removed_any && eng.windows[idx].parked && prev_observed_focus != 0 && snap_id != prev_observed_focus {
+                    // External activation (e.g. clicking a link that opens in a browser
+                    // on another workspace, or Cmd+Tab/Dock) switched focus to a parked window.
+                    follow_ws = win_ws
+                    follow_win_id = snap_id
+                    follow_win_is_new = false
+                    changed = true
+                }
             }
         } else {
             let target_ws: u64 = active_ws
@@ -337,10 +357,14 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 if target_ws != active_ws {
                     follow_ws = target_ws
                     follow_win_id = snap_id
+                    follow_win_is_new = true
                 }
             }
             changed = true
         }
+    }
+    if observed_focus != 0 {
+        eng.last_observed_focused_id = observed_focus
     }
 
     // Auto-split the active workspace when a new unassigned app joins existing window(s)
@@ -358,8 +382,10 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
         if follow_win_id != 0 {
             eng.workspaces[follow_ws - 1].focused_id = follow_win_id
             eng.focused_window_id = follow_win_id
-            if find_window_index(eng, follow_win_id) is .Some(fidx) {
-                eng.windows[fidx].parked = false
+            if follow_win_is_new {
+                if find_window_index(eng, follow_win_id) is .Some(fidx) {
+                    eng.windows[fidx].parked = false
+                }
             }
         }
     }
@@ -835,6 +861,7 @@ pub fn export_session(eng: WmEngine) -> bloodslides.config.SessionState {
 pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState) {
     eng.active_workspace = clamp_ws(sess.active_workspace)
     eng.previous_workspace = 0
+    eng.last_observed_focused_id = 0
     let n_layouts = if sess.layouts.len() < eng.workspaces.len() { sess.layouts.len() } else { eng.workspaces.len() }
     for i in 0..eng.workspaces.len() {
         eng.workspaces[i].auto_split = false
