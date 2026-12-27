@@ -378,9 +378,14 @@ priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { std.sys.Env, 
         return
     }
     let snaps = bloodslides.macos.snapshot_windows()
+    let prev_ws = s.eng.active_workspace
     let changed = bloodslides.engine.sync_windows(mut s.eng, snaps, s.cfg.rules)
     if changed || force_apply {
         apply_current_layout(mut s)
+        if s.eng.active_workspace != prev_ws {
+            s.status_msg = "workspace ${s.eng.active_workspace}"
+            show_ws_hud(s, ws_hud_summary(s))
+        }
     } else {
         refresh_menubar(s)
     }

@@ -524,7 +524,11 @@ int32_t bs_refresh_windows(void) {
             AXUIElementRef front_ax = AXUIElementCreateApplication(front_pid);
             if (front_ax != NULL) {
                 CFTypeRef focused_win = NULL;
-                if (AXUIElementCopyAttributeValue(front_ax, kAXFocusedWindowAttribute, &focused_win) == kAXErrorSuccess && focused_win != NULL) {
+                if (AXUIElementCopyAttributeValue(front_ax, kAXFocusedWindowAttribute, &focused_win) != kAXErrorSuccess || focused_win == NULL) {
+                    focused_win = NULL;
+                    AXUIElementCopyAttributeValue(front_ax, kAXMainWindowAttribute, &focused_win);
+                }
+                if (focused_win != NULL) {
                     focused_handle = bs_get_handle_for_window(front_pid, (AXUIElementRef)focused_win, 0);
                     CFRelease(focused_win);
                 }
@@ -615,6 +619,9 @@ int32_t bs_refresh_windows(void) {
                     }
                 }
                 entry->pid = pid;
+                if (focused_handle == 0 && front_pid > 0 && pid == front_pid) {
+                    focused_handle = handle;
+                }
                 entry->is_focused = (focused_handle != 0 && handle == focused_handle) ? 1 : 0;
                 entry->x = wx;
                 entry->y = wy;

@@ -415,3 +415,73 @@ test "launch_preview_skips_floating_and_routed_apps_and_respects_vertical_tiles"
     let preview = launch_preview_ops(eng, screen, pad, "Notes", rules, 0.0)
     assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 489.0 } }
 }
+
+test "opening_routed_app_switches_to_assigned_workspace" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Safari", workspace: 1, floating: false },
+        bloodslides.config.AppRule { app_name: "Ghostty", workspace: 3, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [make_snap(10, "Safari", "Docs", true)], rules)
+    assert eng.active_workspace == 1
+
+    // Open Ghostty (assigned to WS 3) while on WS 1: engine moves Ghostty to WS 3 and switches screen to WS 3
+    let with_ghostty: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Docs", false),
+        make_snap(20, "Ghostty", "zsh", true),
+    ]
+    let changed = sync_windows(mut eng, with_ghostty, rules)
+    assert changed
+    assert eng.active_workspace == 3
+    assert eng.previous_workspace == 1
+    assert eng.focused_window_id == 20
+    assert workspace_window_count(eng, 1) == 1
+    assert workspace_window_count(eng, 3) == 1
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let pad = bloodslides.config.Padding {}
+    let ops = compute_layout_ops(eng, screen, pad)
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 20, rect: screen }
+    assert ops[1] == WindowOp.Focus { id: 20 }
+    assert ops[2] == WindowOp.Park { id: 10 }
+}
+
+test "opening_sticky_pref_app_switches_to_remembered_workspace" {
+    let eng = new_engine(true)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Safari", "Docs", true),
+        make_snap(20, "Rex", "dev", false),
+    ], [])
+    let _ = move_window_to_workspace(mut eng, 20, 4)
+    assert eng.active_workspace == 1
+
+    // Close Rex, then reopen it with a new window ID while on WS 1
+    let _ = sync_windows(mut eng, [make_snap(10, "Safari", "Docs", true)], [])
+    let changed = sync_windows(mut eng, [
+        make_snap(10, "Safari", "Docs", false),
+        make_snap(21, "Rex", "fresh", true),
+    ], [])
+    assert changed
+    assert eng.active_workspace == 4
+    assert eng.previous_workspace == 1
+    assert eng.focused_window_id == 21
+    assert workspace_window_count(eng, 4) == 1
+}
+
+test "unfocused_routed_app_does_not_steal_active_workspace" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Slack", workspace: 5, floating: false },
+    ]
+    let _ = sync_windows(mut eng, [make_snap(10, "Safari", "Docs", true)], rules)
+    assert eng.active_workspace == 1
+
+    let changed = sync_windows(mut eng, [
+        make_snap(10, "Safari", "Docs", true),
+        make_snap(20, "Slack", "General", false),
+    ], rules)
+    assert changed
+    assert eng.active_workspace == 1
+    assert workspace_window_count(eng, 5) == 1
+}

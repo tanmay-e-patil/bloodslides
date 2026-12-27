@@ -286,6 +286,8 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
     // Update existing windows or register new ones
     let active_ws = clamp_ws(eng.active_workspace)
     let unassigned_added_to_active = false
+    let follow_ws: u64 = 0
+    let follow_win_id: u64 = 0
     for i in 0..snapshots.len() {
         let snap_id = snapshots[i].id
         if find_window_index(eng, snap_id) is .Some(idx) {
@@ -332,6 +334,10 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
             }
             if snapshots[i].is_focused {
                 eng.focused_window_id = snap_id
+                if target_ws != active_ws {
+                    follow_ws = target_ws
+                    follow_win_id = snap_id
+                }
             }
             changed = true
         }
@@ -345,6 +351,17 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
     }
     for ws in 1..=WORKSPACE_COUNT {
         revert_auto_split_if_single(mut eng, ws)
+    }
+
+    if follow_ws != 0 && follow_ws != eng.active_workspace {
+        switch_workspace(mut eng, follow_ws)
+        if follow_win_id != 0 {
+            eng.workspaces[follow_ws - 1].focused_id = follow_win_id
+            eng.focused_window_id = follow_win_id
+            if find_window_index(eng, follow_win_id) is .Some(fidx) {
+                eng.windows[fidx].parked = false
+            }
+        }
     }
 
     ensure_workspace_focus(mut eng, eng.active_workspace)
