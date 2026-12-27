@@ -37,5 +37,14 @@ cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP_DIR"
+SIGN_ID="${BLOODSLIDES_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_ID" ]; then
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/{print $2; exit}')
+fi
+if [ -z "$SIGN_ID" ]; then
+    SIGN_ID="-"
+fi
+
+codesign --force --deep --sign "$SIGN_ID" "$APP_DIR"
+echo "Signed $APP_DIR with: $SIGN_ID"
 echo "Built $APP_DIR (run with: open $APP_DIR)"
