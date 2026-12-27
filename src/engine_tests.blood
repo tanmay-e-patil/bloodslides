@@ -302,3 +302,70 @@ test "rebalance_split_shrinks_siblings_when_fixed_window_exceeds_cell" {
     assert ops[2] == WindowOp.SetFrame { id: 30, rect: bloodslides.macos.Rect { x: 772.0, y: 0.0, w: 740.0, h: 982.0 } }
     assert ops[3] == WindowOp.Focus { id: 10 }
 }
+
+test "new_unassigned_app_opens_and_splits_in_active_workspace" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Zed", workspace: 3, floating: false },
+    ]
+    let initial: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Zed", "bloodslides", true),
+    ]
+    let _ = sync_windows(mut eng, initial, rules)
+    switch_workspace(mut eng, 3)
+    assert workspace_layout(eng, 3) == LayoutMode.Monocle
+
+    // Open an unassigned app (Safari) while on WS 3: it should join WS 3 and auto-split
+    let with_safari: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Zed", "bloodslides", false),
+        make_snap(20, "Safari", "Docs", true),
+    ]
+    let changed = sync_windows(mut eng, with_safari, rules)
+    assert changed
+    assert workspace_window_count(eng, 1) == 0
+    assert workspace_window_count(eng, 3) == 2
+    assert workspace_layout(eng, 3) == LayoutMode.TileHorizontal
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1010.0, h: 800.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 10, full_bleed: true }
+    let ops = compute_layout_ops(eng, screen, pad)
+    assert ops.len() == 4
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 500.0, h: 800.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 510.0, y: 0.0, w: 500.0, h: 800.0 } }
+    assert ops[2] == WindowOp.Focus { id: 10 }
+    assert ops[3] == WindowOp.Focus { id: 20 }
+
+    // Closing Safari reverts WS 3 back to Monocle
+    let after_close: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Zed", "bloodslides", true),
+    ]
+    let _ = sync_windows(mut eng, after_close, rules)
+    assert workspace_window_count(eng, 3) == 1
+    assert workspace_layout(eng, 3) == LayoutMode.Monocle
+}
+
+test "new_unassigned_app_in_empty_active_workspace_stays_monocle_until_second" {
+    let eng = new_engine(true)
+    switch_workspace(mut eng, 4)
+
+    let first: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Docs", true),
+    ]
+    let _ = sync_windows(mut eng, first, [])
+    assert workspace_window_count(eng, 1) == 0
+    assert workspace_window_count(eng, 4) == 1
+    assert workspace_layout(eng, 4) == LayoutMode.Monocle
+
+    let second: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Safari", "Docs", false),
+        make_snap(20, "Notes", "Scratch", true),
+    ]
+    let _ = sync_windows(mut eng, second, [])
+    assert workspace_window_count(eng, 4) == 2
+    assert workspace_layout(eng, 4) == LayoutMode.TileHorizontal
+
+    // Moving Notes out reverts WS 4 back to Monocle
+    let _ = move_window_to_workspace(mut eng, 20, 5)
+    assert workspace_window_count(eng, 4) == 1
+    assert workspace_layout(eng, 4) == LayoutMode.Monocle
+}
