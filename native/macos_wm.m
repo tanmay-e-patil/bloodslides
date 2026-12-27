@@ -126,11 +126,26 @@ static NSPanel *g_hud_panel = nil;
 static BSHudView *g_hud_view = nil;
 static uint64_t g_hud_generation = 0;
 
-@interface BSMenuTarget : NSObject
+@interface BSMenuTarget : NSObject <NSMenuDelegate>
 @end
 
 static void bs_push_hotkey_event(int32_t code);
+static void bs_clear_snapshot(void);
 void bs_restore_all_parked(void);
+
+static NSMenuItem *g_snapshot_menu_item = nil;
+
+static BOOL bs_snapshot_animations_enabled(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([prefs objectForKey:@"snapshotAnimationsEnabled"] == nil) return YES;
+    return [prefs boolForKey:@"snapshotAnimationsEnabled"];
+}
+
+static void bs_sync_snapshot_menu_item(void) {
+    if (g_snapshot_menu_item == nil) return;
+    BOOL active = bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess();
+    g_snapshot_menu_item.state = active ? NSControlStateValueOn : NSControlStateValueOff;
+}
 
 @implementation BSMenuTarget
 
@@ -146,10 +161,27 @@ void bs_restore_all_parked(void);
     bs_push_hotkey_event(203);
 }
 
-- (void)onEnableSnapshots:(id)sender {
-    if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
-        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    (void)menu;
+    bs_sync_snapshot_menu_item();
+}
+
+- (void)onToggleSnapshots:(id)sender {
+    (void)sender;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if (bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess()) {
+        [prefs setBool:NO forKey:@"snapshotAnimationsEnabled"];
+        bs_clear_snapshot();
+        os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations disabled");
+    } else {
+        [prefs setBool:YES forKey:@"snapshotAnimationsEnabled"];
+        if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
+            [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+        }
+        os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations enabled permission=%d",
+                    CGPreflightScreenCaptureAccess());
     }
+    bs_sync_snapshot_menu_item();
 }
 
 - (void)onSyncLayout:(id)sender {
@@ -1606,6 +1638,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 }
 
                 NSMenu *menu = [[NSMenu alloc] initWithTitle:@"bloodslides"];
+                menu.delegate = g_menu_target;
                 for (int i = 1; i <= 9; i++) {
                     NSString *title = [NSString stringWithFormat:@"Workspace %d", i];
                     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(onSelectWorkspace:) keyEquivalent:@""];
@@ -1620,10 +1653,11 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 NSMenuItem *layoutItem = [[NSMenuItem alloc] initWithTitle:@"Cycle Layout" action:@selector(onToggleLayout:) keyEquivalent:@""];
                 layoutItem.target = g_menu_target;
                 [menu addItem:layoutItem];
-                NSMenuItem *snapshots = [[NSMenuItem alloc] initWithTitle:@"Enable Snapshot Animations…"
-                    action:@selector(onEnableSnapshots:) keyEquivalent:@""];
+                NSMenuItem *snapshots = [[NSMenuItem alloc] initWithTitle:@"Snapshot Animations"
+                    action:@selector(onToggleSnapshots:) keyEquivalent:@""];
                 snapshots.target = g_menu_target;
                 [menu addItem:snapshots];
+                g_snapshot_menu_item = snapshots;
 
                 NSMenuItem *syncItem = [[NSMenuItem alloc] initWithTitle:@"Sync Layout" action:@selector(onSyncLayout:) keyEquivalent:@""];
                 syncItem.target = g_menu_target;
@@ -1669,7 +1703,9 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                     if (!CGPreflightScreenCaptureAccess()) CGRequestScreenCaptureAccess();
                 }
                 BOOL captureAllowed = CGPreflightScreenCaptureAccess();
-                os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot permission=%d", captureAllowed);
+                os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot permission=%d enabled=%d",
+                            captureAllowed, bs_snapshot_animations_enabled());
+                bs_sync_snapshot_menu_item();
 
             }
 

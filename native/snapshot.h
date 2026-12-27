@@ -131,7 +131,8 @@ static void bs_prepare_overlay(BSAnimItem *items, int count, void (^ready)(BOOL)
         tile.ax_win = NULL;
         [tiles addObject:[NSValue value:&tile withObjCType:@encode(BSAnimItem)]];
     }
-    if (!screen || !tiles.count || tiles.count > 6 || !CGPreflightScreenCaptureAccess()) {
+    if (!screen || !tiles.count || tiles.count > 6 ||
+        !bs_snapshot_animations_enabled() || !CGPreflightScreenCaptureAccess()) {
         ready(NO);
         return;
     }
