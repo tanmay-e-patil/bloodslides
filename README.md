@@ -17,12 +17,19 @@ A **monocle-first**, AeroSpace-inspired virtual workspace window manager for mac
 
 | Shortcut | Action |
 |---|---|
+| Three-finger swipe left / right | Next / previous workspace, stopping at 1 and 9 |
 | `Option + 1..9` | Switch to Workspace `1..9` |
 | `Option + Shift + 1..9` | Move focused window to Workspace `1..9` |
 | `Option + J` / `Option + K` | Cycle next / previous window in the active workspace |
 | `Option + M` | Cycle workspace layout (`Monocle` -> `Split H` -> `Split V`) |
 | `Option + F` | Toggle Floating on the focused window |
 | `Option + R` | Sync windows & re-apply layout |
+
+### Trackpad setup
+
+In **System Settings → Trackpad → More Gestures**, set **Swipe between full-screen applications** to four fingers or turn it off so a three-finger swipe won’t also switch macOS Spaces. Avoid assigning three fingers to page navigation or dragging.
+
+Bloodslides listens globally using the private macOS MultitouchSupport framework. Connect external trackpads before launching. If the framework is unavailable, keyboard shortcuts still work.
 
 ## Build & Run
 

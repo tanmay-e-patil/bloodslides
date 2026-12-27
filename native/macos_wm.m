@@ -1,4 +1,6 @@
 #import "macos_wm.h"
+#import "swipe.h"
+#import <dlfcn.h>
 
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
@@ -676,6 +678,75 @@ static void bs_add_hotkey(uint32_t keycode, uint32_t modifiers, uint32_t event_i
     }
 }
 
+// Load the private framework optionally so keyboard switching stays available
+// if macOS removes the API. Callbacks can run off the main thread.
+typedef int (*BSFrameCallback)(void *, BSContact *, int, double, int);
+static CFArrayRef g_devices;
+static BSSwipe *g_swipes;
+static pthread_mutex_t g_swipe_lock = PTHREAD_MUTEX_INITIALIZER;
+static void (*bs_unregister_frame)(void *, BSFrameCallback);
+static void (*bs_stop_device)(void *);
+
+static int bs_contact_frame(void *device, BSContact *contacts, int count, double now, int frame) {
+    (void)frame;
+    pthread_mutex_lock(&g_swipe_lock);
+    if (g_devices) {
+        CFIndex i = CFArrayGetFirstIndexOfValue(g_devices, CFRangeMake(0, CFArrayGetCount(g_devices)), device);
+        if (i != kCFNotFound) {
+            int code = bs_swipe_frame(&g_swipes[i], contacts, count, now);
+            if (code) bs_push_hotkey_event(code);
+        }
+    }
+    pthread_mutex_unlock(&g_swipe_lock);
+    return 0;
+}
+
+static void bs_start_swipes(void) {
+    static void *lib;
+    if (!lib) lib = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib) return;
+    CFArrayRef (*list)(void) = dlsym(lib, "MTDeviceCreateList");
+    void (*register_frame)(void *, BSFrameCallback) = dlsym(lib, "MTRegisterContactFrameCallback");
+    void (*start)(void *, int) = dlsym(lib, "MTDeviceStart");
+    bs_unregister_frame = dlsym(lib, "MTUnregisterContactFrameCallback");
+    bs_stop_device = dlsym(lib, "MTDeviceStop");
+    if (!list || !register_frame || !start || !bs_unregister_frame || !bs_stop_device) return;
+
+    CFArrayRef devices = list();
+    if (!devices) return;
+    CFIndex count = CFArrayGetCount(devices);
+    BSSwipe *states = calloc(count, sizeof(BSSwipe));
+    if (!states) {
+        CFRelease(devices);
+        return;
+    }
+    pthread_mutex_lock(&g_swipe_lock);
+    g_devices = devices;
+    g_swipes = states;
+    pthread_mutex_unlock(&g_swipe_lock);
+    for (CFIndex i = 0; i < count; i++) {
+        void *device = (void *)CFArrayGetValueAtIndex(devices, i);
+        register_frame(device, bs_contact_frame);
+        start(device, 0);
+    }
+}
+
+static void bs_stop_swipes(void) {
+    pthread_mutex_lock(&g_swipe_lock);
+    CFArrayRef devices = g_devices;
+    g_devices = NULL;
+    free(g_swipes);
+    g_swipes = NULL;
+    pthread_mutex_unlock(&g_swipe_lock);
+    if (!devices) return;
+    for (CFIndex i = 0; i < CFArrayGetCount(devices); i++) {
+        void *device = (void *)CFArrayGetValueAtIndex(devices, i);
+        bs_unregister_frame(device, bs_contact_frame);
+        bs_stop_device(device);
+    }
+    CFRelease(devices);
+}
+
 int32_t bs_register_hotkeys(void) {
     if (g_hotkeys_registered) {
         return g_hotkey_ref_count;
@@ -710,6 +781,7 @@ int32_t bs_register_hotkeys(void) {
     // Option + R -> refresh & re-apply layout
     bs_add_hotkey(kVK_ANSI_R, optionKey, 205);
 
+    bs_start_swipes();
     g_hotkeys_registered = 1;
     if (!g_exit_hooks_installed) {
         g_exit_hooks_installed = 1;
@@ -738,6 +810,7 @@ int32_t bs_poll_hotkey(void) {
 }
 
 void bs_unregister_hotkeys(void) {
+    bs_stop_swipes();
     bs_restore_all_parked();
     for (int32_t i = 0; i < g_hotkey_ref_count; i++) {
         if (g_hotkey_refs[i] != NULL) {

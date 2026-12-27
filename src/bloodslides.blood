@@ -459,7 +459,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 if code == 0 {
                     break
                 }
-                let action = bloodslides.macos.decode_hotkey(code)
+                let action = bloodslides.macos.decode_hotkey(code, s.eng.active_workspace)
                 handle_hotkey(mut s, action)
             }
             s.tick_counter += 1
@@ -797,6 +797,8 @@ priv fn draw_shortcuts_pane(mut v: ui.View<Msg>, st: HexStyles) {
 
     v.col("hk_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         draw_shortcut_row(mut v, "hk1", "⌥ 1–9", "Switch workspace", st)
+        ui.kit.divider_h(mut v, "hd_swipe", .Dark)
+        draw_shortcut_row(mut v, "swipe", "3 fingers ← / →", "Next / previous workspace", st)
         ui.kit.divider_h(mut v, "hd1", .Dark)
         draw_shortcut_row(mut v, "hk2", "⌥ ⇧ 1–9", "Move window", st)
         ui.kit.divider_h(mut v, "hd2", .Dark)

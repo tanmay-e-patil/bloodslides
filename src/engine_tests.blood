@@ -205,3 +205,10 @@ test "app_rules_match_substring_case_insensitive_and_move_existing" {
     assert workspace_window_count(eng, 3) == 0
     assert workspace_window_count(eng, 4) == 1
 }
+
+test "swipes_switch_one_workspace_without_wrapping" {
+    assert bloodslides.macos.decode_hotkey(206, 4) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 5 }
+    assert bloodslides.macos.decode_hotkey(207, 4) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 3 }
+    assert bloodslides.macos.decode_hotkey(206, WORKSPACE_COUNT) == bloodslides.macos.HotkeyAction.None
+    assert bloodslides.macos.decode_hotkey(207, 1) == bloodslides.macos.HotkeyAction.None
+}

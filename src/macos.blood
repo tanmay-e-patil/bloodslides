@@ -51,7 +51,7 @@ pub extern service MacWm {
     fn update_menubar(active_ws: i32, occupied_mask: i32) = "bs_update_menubar"
 }
 
-pub fn decode_hotkey(code: i32) -> HotkeyAction {
+pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
     if code >= 1 && code <= 9 {
         return HotkeyAction.SwitchWorkspace { ws: code.to_u64() }
     }
@@ -63,6 +63,12 @@ pub fn decode_hotkey(code: i32) -> HotkeyAction {
     if code == 203 { return HotkeyAction.ToggleLayout }
     if code == 204 { return HotkeyAction.ToggleFloat }
     if code == 205 { return HotkeyAction.RefreshLayout }
+    if code == 206 && active < bloodslides.engine.WORKSPACE_COUNT {
+        return HotkeyAction.SwitchWorkspace { ws: active + 1 }
+    }
+    if code == 207 && active > 1 {
+        return HotkeyAction.SwitchWorkspace { ws: active - 1 }
+    }
     HotkeyAction.None
 }
 
