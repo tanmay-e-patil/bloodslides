@@ -354,12 +354,54 @@ static int32_t bs_get_window_rect(AXUIElementRef win, double *x, double *y, doub
     return 1;
 }
 
+static int32_t bs_collect_visible_window_ids(CGWindowID *out_ids, int32_t cap, int32_t *out_has_list) {
+    int32_t n = 0;
+    if (out_has_list) *out_has_list = 0;
+    CFArrayRef info = CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID
+    );
+    if (info == NULL) return 0;
+    if (out_has_list) *out_has_list = 1;
+    CFIndex count = CFArrayGetCount(info);
+    for (CFIndex i = 0; i < count && n < cap; i++) {
+        CFDictionaryRef dict = (CFDictionaryRef)CFArrayGetValueAtIndex(info, i);
+        if (dict == NULL) continue;
+        CFNumberRef layer_ref = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowLayer);
+        int layer = -1;
+        if (layer_ref != NULL) {
+            CFNumberGetValue(layer_ref, kCFNumberIntType, &layer);
+        }
+        if (layer != 0) continue;
+        CFNumberRef wid_ref = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowNumber);
+        if (wid_ref != NULL) {
+            int64_t raw_wid = 0;
+            if (CFNumberGetValue(wid_ref, kCFNumberSInt64Type, &raw_wid) && raw_wid > 0) {
+                out_ids[n++] = (CGWindowID)raw_wid;
+            }
+        }
+    }
+    CFRelease(info);
+    return n;
+}
+
+static int32_t bs_contains_wid(const CGWindowID *ids, int32_t count, CGWindowID target) {
+    for (int32_t i = 0; i < count; i++) {
+        if (ids[i] == target) return 1;
+    }
+    return 0;
+}
+
 int32_t bs_refresh_windows(void) {
     @autoreleasepool {
         bs_clear_snapshot();
         if (!AXIsProcessTrusted()) {
             return 0;
         }
+
+        CGWindowID visible_wids[1024];
+        int32_t has_cg_list = 0;
+        int32_t visible_wid_count = bs_collect_visible_window_ids(visible_wids, 1024, &has_cg_list);
 
         pid_t self_pid = getpid();
         NSWorkspace *ws = [NSWorkspace sharedWorkspace];
@@ -410,9 +452,20 @@ int32_t bs_refresh_windows(void) {
                     if (is_min) continue;
                 }
 
-                // Filter to standard windows (skip sheets, popovers, system dialogs)
+                // Require AXWindow role (skips Finder Desktop AXScrollArea and non-window elements)
+                CFTypeRef role_ref = NULL;
+                int is_window_role = 0;
+                if (AXUIElementCopyAttributeValue(win, kAXRoleAttribute, &role_ref) == kAXErrorSuccess && role_ref != NULL) {
+                    if (CFGetTypeID(role_ref) == CFStringGetTypeID()) {
+                        is_window_role = (CFStringCompare((CFStringRef)role_ref, kAXWindowRole, 0) == kCFCompareEqualTo);
+                    }
+                    CFRelease(role_ref);
+                }
+                if (!is_window_role) continue;
+
+                // Filter to standard windows (skip sheets, popovers, system dialogs, and elements without a subrole)
                 CFTypeRef subrole_ref = NULL;
-                int is_standard = 1;
+                int is_standard = 0;
                 if (AXUIElementCopyAttributeValue(win, kAXSubroleAttribute, &subrole_ref) == kAXErrorSuccess && subrole_ref != NULL) {
                     if (CFGetTypeID(subrole_ref) == CFStringGetTypeID()) {
                         is_standard = (CFStringCompare((CFStringRef)subrole_ref, kAXStandardWindowSubrole, 0) == kCFCompareEqualTo);
@@ -420,6 +473,17 @@ int32_t bs_refresh_windows(void) {
                     CFRelease(subrole_ref);
                 }
                 if (!is_standard) continue;
+
+                // Skip phantom, off-screen, or non-normal-layer windows (e.g. Finder desktop/hidden helper windows)
+                if (_AXUIElementGetWindow != NULL) {
+                    CGWindowID wid = 0;
+                    if (_AXUIElementGetWindow(win, &wid) != kAXErrorSuccess || wid == 0) {
+                        continue;
+                    }
+                    if (has_cg_list && !bs_contains_wid(visible_wids, visible_wid_count, wid)) {
+                        continue;
+                    }
+                }
 
                 double wx = 0, wy = 0, ww = 0, wh = 0;
                 bs_get_window_rect(win, &wx, &wy, &ww, &wh);
@@ -555,12 +619,30 @@ int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, doubl
     if (size_val) CFRelease(size_val);
     bs_restore_enhanced_ui(app_ax, enhanced);
 
-    entry->x = x;
-    entry->y = y;
-    entry->w = w;
-    entry->h = h;
+    double ax = x, ay = y, aw = w, ah = h;
+    bs_get_window_rect(entry->ax_win, &ax, &ay, &aw, &ah);
+    entry->x = ax;
+    entry->y = ay;
+    entry->w = aw > 0.0 ? aw : w;
+    entry->h = ah > 0.0 ? ah : h;
     bs_clear_pre_park(handle);
     return (e1 == kAXErrorSuccess || e2 == kAXErrorSuccess) ? 1 : 0;
+}
+
+int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, double *w, double *h) {
+    BSWindowEntry *entry = bs_find_entry(handle);
+    if (entry == NULL) {
+        if (x) *x = 0.0;
+        if (y) *y = 0.0;
+        if (w) *w = 0.0;
+        if (h) *h = 0.0;
+        return 0;
+    }
+    if (x) *x = entry->x;
+    if (y) *y = entry->y;
+    if (w) *w = entry->w;
+    if (h) *h = entry->h;
+    return 1;
 }
 
 int32_t bs_focus_window(uint64_t handle) {

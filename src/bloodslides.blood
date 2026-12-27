@@ -334,6 +334,25 @@ priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, b
     let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
     let ops = bloodslides.engine.compute_layout_ops(s.eng, screen, s.cfg.padding)
     bloodslides.engine.apply_ops(ops)
+    let active_ids = bloodslides.engine.managed_active_window_ids(s.eng)
+    if active_ids.len() >= 2 && bloodslides.engine.workspace_layout(s.eng, s.eng.active_workspace) != bloodslides.engine.LayoutMode.Monocle {
+        let actual_frames: Vec<bloodslides.macos.Rect> = []
+        let all_known = for i in 0..active_ids.len() {
+            if bloodslides.macos.window_frame_by_handle(active_ids[i]) is .Some(r) {
+                actual_frames.push(r)
+            } else {
+                break false
+            }
+        } else {
+            true
+        }
+        if all_known {
+            let rebalance_ops = bloodslides.engine.compute_rebalance_ops(s.eng, screen, s.cfg.padding, actual_frames)
+            if !rebalance_ops.is_empty() {
+                bloodslides.engine.apply_ops(rebalance_ops)
+            }
+        }
+    }
     bloodslides.engine.mark_parked_states(mut s.eng)
 }
 

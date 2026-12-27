@@ -235,6 +235,16 @@ pub fn active_workspace_window_ids(eng: WmEngine) -> Vec<u64> {
     ids
 }
 
+pub fn managed_active_window_ids(eng: WmEngine) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == eng.active_workspace && !eng.windows[i].floating {
+            ids.push(eng.windows[i].id)
+        }
+    }
+    ids
+}
+
 /// Reconciles live macOS window snapshots with tracked workspaces and app rules.
 /// Returns `true` if any new window was added or assigned via a rule (meaning layout should apply).
 pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSnapshot>, rules: Vec<bloodslides.config.AppRule>) -> bool {
@@ -552,6 +562,95 @@ pub fn compute_layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
         ops.push(WindowOp.Park { id: inactive_ids[i] })
     }
 
+    ops
+}
+
+priv fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+/// Rebalances a horizontal or vertical split when one or more windows refused the requested
+/// equal size (e.g., System Settings with a fixed width). Flexible siblings expand or shrink
+/// to fill the remaining viewport, and positions are clamped so no window overflows off-screen.
+/// Returns an empty list if all windows already matched their requested split size.
+pub fn compute_rebalance_ops(
+    eng: WmEngine,
+    screen: bloodslides.macos.Rect,
+    pad: bloodslides.config.Padding,
+    actual_frames: Vec<bloodslides.macos.Rect>,
+) -> Vec<WindowOp> {
+    let ops: Vec<WindowOp> = []
+    let ws_idx = eng.active_workspace - 1
+    let mode = eng.workspaces[ws_idx].layout
+    if mode == LayoutMode.Monocle {
+        return ops
+    }
+
+    let managed_active = managed_active_window_ids(eng)
+    let n = managed_active.len()
+    if n < 2 || actual_frames.len() != n {
+        return ops
+    }
+
+    let viewport = usable_rect(screen, pad)
+    let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
+    let total_gap = gap * (n - 1).to_f64()
+    let horizontal = mode == LayoutMode.TileHorizontal
+    let span = if horizontal { viewport.w } else { viewport.h }
+    let start = if horizontal { viewport.x } else { viewport.y }
+    let raw_cell = (span - total_gap) / n.to_f64()
+    let requested = if raw_cell < 100.0 { 100.0 } else { raw_cell }
+
+    let any_constrained = false
+    let is_fixed: Vec<bool> = []
+    let actual_sizes: Vec<f64> = []
+    let fixed_sum = 0.0
+    let flex_count: u64 = 0
+    for i in 0..n {
+        let actual = if horizontal { actual_frames[i].w } else { actual_frames[i].h }
+        actual_sizes.push(actual)
+        if actual > 0.0 && abs_f64(actual - requested) > 2.0 {
+            is_fixed.push(true)
+            fixed_sum = fixed_sum + actual
+            any_constrained = true
+        } else {
+            is_fixed.push(false)
+            flex_count += 1
+        }
+    }
+
+    if !any_constrained {
+        return ops
+    }
+
+    let avail_flex = span - total_gap - fixed_sum
+    let flex_size = if flex_count > 0 {
+        let per = avail_flex / flex_count.to_f64()
+        if per < 100.0 { 100.0 } else { per }
+    } else {
+        0.0
+    }
+
+    let cursor = start
+    let end_edge = start + span
+    for i in 0..n {
+        let sz = if is_fixed[i] { actual_sizes[i] } else { flex_size }
+        let raw_max = end_edge - sz
+        let max_pos = if raw_max < start { start } else { raw_max }
+        let pos = if cursor > max_pos { max_pos } else { cursor }
+        let rect = if horizontal {
+            bloodslides.macos.Rect { x: pos, y: viewport.y, w: sz, h: viewport.h }
+        } else {
+            bloodslides.macos.Rect { x: viewport.x, y: pos, w: viewport.w, h: sz }
+        }
+        ops.push(WindowOp.SetFrame { id: managed_active[i], rect: rect })
+        cursor = pos + sz + gap
+    }
+
+    let focused_id = eng.workspaces[ws_idx].focused_id
+    if focused_id != 0 {
+        ops.push(WindowOp.Focus { id: focused_id })
+    }
     ops
 }
 

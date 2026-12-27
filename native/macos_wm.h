@@ -26,6 +26,7 @@ void bs_window_frame(int32_t idx, double *x, double *y, double *w, double *h);
 
 // Window manipulation
 int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h);
+int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, double *w, double *h);
 int32_t bs_focus_window(uint64_t handle);
 int32_t bs_park_window(uint64_t handle);
 void bs_restore_all_parked(void);

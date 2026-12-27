@@ -1,20 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
   <defs>
     <linearGradient id="base" x2="0" y2="1">
-      <stop stop-color="#321921"/><stop offset="1" stop-color="#100d10"/>
-    </linearGradient>
-    <linearGradient id="slide" x2="0.85" y2="1">
-      <stop stop-color="#76525b"/><stop offset="1" stop-color="#311d24"/>
-    </linearGradient>
-    <linearGradient id="blood" x2="0" y2="1">
-      <stop stop-color="#ff4853"/><stop offset=".55" stop-color="#ff000f"/><stop offset="1" stop-color="#be0014"/>
+      <stop stop-color="#321921"/>
+      <stop offset="1" stop-color="#100d10"/>
     </linearGradient>
   </defs>
-  <rect x="10" y="10" width="108" height="108" rx="25" fill="url(#base)" stroke="#54323b"/>
-  <g transform="rotate(-32 64 64)">
-    <rect x="20" y="43" width="88" height="42" rx="6" fill="url(#slide)" stroke="#efdce0" stroke-width="2"/>
-    <path d="M39 44v40" stroke="#ebcdd3" stroke-width="2"/>
-    <path d="M26 44h12v40H26q-5 0-5-5V49q0-5 5-5" fill="#ffedef" fill-opacity=".55"/>
+  <rect x="10" y="10" width="108" height="108" rx="25" fill="url(#base)"/>
+  <g fill="#ff000f">
+    <path d="M43 44q0-5 6-5h30q6 0 6 5Z"/>
+    <path d="M37 54q0-6 7-6h40q7 0 7 6Z"/>
+    <rect x="31" y="58" width="66" height="33" rx="10"/>
   </g>
-  <path d="M69 34C65 43 51 57 51 67a18 18 0 0 0 36 0C87 57 74 43 69 34Z" fill="url(#blood)" stroke="#ff6871" stroke-width="1.4"/>
 </svg>
