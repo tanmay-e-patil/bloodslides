@@ -50,8 +50,8 @@ pub fn is_blood_hour(hour: i64, start_hour: i64, end_hour: i64) -> bool {
     h >= s || h < e
 }
 
-pub fn resolve_hex_theme(theme: ThemeConfig, local_hour: i64) -> bool {
-    if theme.mode == "hex" {
+pub fn resolve_clean_theme(theme: ThemeConfig, local_hour: i64) -> bool {
+    if theme.mode == "clean" || theme.mode == "hex" {
         return true
     }
     if theme.mode == "auto" {

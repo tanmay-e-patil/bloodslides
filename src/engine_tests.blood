@@ -488,29 +488,32 @@ test "unfocused_routed_app_does_not_steal_active_workspace" {
 
 test "theme_schedule_after_midnight_and_overnight" {
     let blood = bloodslides.config.ThemeConfig { mode: "blood", blood_start_hour: 0, blood_end_hour: 6 }
-    assert !bloodslides.config.resolve_hex_theme(blood, 14)
-    assert !bloodslides.config.resolve_hex_theme(blood, 2)
+    assert !bloodslides.config.resolve_clean_theme(blood, 14)
+    assert !bloodslides.config.resolve_clean_theme(blood, 2)
 
-    let hex = bloodslides.config.ThemeConfig { mode: "hex", blood_start_hour: 0, blood_end_hour: 6 }
-    assert bloodslides.config.resolve_hex_theme(hex, 14)
-    assert bloodslides.config.resolve_hex_theme(hex, 2)
+    let clean = bloodslides.config.ThemeConfig { mode: "clean", blood_start_hour: 0, blood_end_hour: 6 }
+    assert bloodslides.config.resolve_clean_theme(clean, 14)
+    assert bloodslides.config.resolve_clean_theme(clean, 2)
 
-    // Auto: after midnight (12 AM - 6 AM) switches to Blood; daytime stays Hex.
+    let legacy_hex = bloodslides.config.ThemeConfig { mode: "hex", blood_start_hour: 0, blood_end_hour: 6 }
+    assert bloodslides.config.resolve_clean_theme(legacy_hex, 14)
+
+    // Auto: after midnight (12 AM - 6 AM) switches to Blood; daytime stays Clean.
     let midnight = bloodslides.config.ThemeConfig { mode: "auto", blood_start_hour: 0, blood_end_hour: 6 }
-    assert !bloodslides.config.resolve_hex_theme(midnight, 0)
-    assert !bloodslides.config.resolve_hex_theme(midnight, 5)
-    assert bloodslides.config.resolve_hex_theme(midnight, 6)
-    assert bloodslides.config.resolve_hex_theme(midnight, 15)
-    assert bloodslides.config.resolve_hex_theme(midnight, 23)
+    assert !bloodslides.config.resolve_clean_theme(midnight, 0)
+    assert !bloodslides.config.resolve_clean_theme(midnight, 5)
+    assert bloodslides.config.resolve_clean_theme(midnight, 6)
+    assert bloodslides.config.resolve_clean_theme(midnight, 15)
+    assert bloodslides.config.resolve_clean_theme(midnight, 23)
 
     // Auto: overnight wrap (10 PM - 5 AM) switches to Blood across midnight.
     let late = bloodslides.config.ThemeConfig { mode: "auto", blood_start_hour: 22, blood_end_hour: 5 }
-    assert bloodslides.config.resolve_hex_theme(late, 21)
-    assert !bloodslides.config.resolve_hex_theme(late, 22)
-    assert !bloodslides.config.resolve_hex_theme(late, 23)
-    assert !bloodslides.config.resolve_hex_theme(late, 0)
-    assert !bloodslides.config.resolve_hex_theme(late, 4)
-    assert bloodslides.config.resolve_hex_theme(late, 5)
+    assert bloodslides.config.resolve_clean_theme(late, 21)
+    assert !bloodslides.config.resolve_clean_theme(late, 22)
+    assert !bloodslides.config.resolve_clean_theme(late, 23)
+    assert !bloodslides.config.resolve_clean_theme(late, 0)
+    assert !bloodslides.config.resolve_clean_theme(late, 4)
+    assert bloodslides.config.resolve_clean_theme(late, 5)
 
     assert bloodslides.config.normalize_hour(-1) == 23
     assert bloodslides.config.normalize_hour(24) == 0

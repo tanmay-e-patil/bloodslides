@@ -33,6 +33,8 @@ pub enum HotkeyAction {
 pub extern service MacWm {
     fn is_trusted() -> i32 = "bs_is_trusted"
     fn request_trust() -> i32 = "bs_request_trust"
+    fn wake_fd() -> i32 = "bs_wake_fd"
+    fn drain_wake_fd() = "bs_drain_wake_fd"
     fn get_screen_bounds(full_bleed: i32, @ptr mut out_x: [f64], @ptr mut out_y: [f64], @ptr mut out_w: [f64], @ptr mut out_h: [f64]) = "bs_get_screen_bounds"
     fn poll_launch(@ptr mut name: [u8], cap: i32, @ptr mut width: [f64]) -> i32 = "bs_poll_launch"
     fn poll_window_changes() -> i32 = "bs_poll_window_changes"
@@ -48,6 +50,8 @@ pub extern service MacWm {
     fn begin_frame_batch() = "bs_begin_frame_batch"
     fn stage_window_frame(handle: u64, x: f64, y: f64, w: f64, h: f64) = "bs_stage_window_frame"
     fn commit_frame_batch(animate: i32) -> i32 = "bs_commit_frame_batch"
+    fn stage_park_window(handle: u64) = "bs_stage_park_window"
+    fn commit_park_batch() -> i32 = "bs_commit_park_batch"
     fn poll_animation_done() -> i32 = "bs_poll_animation_done"
     fn get_window_frame_by_handle(handle: u64, @ptr mut out_x: [f64], @ptr mut out_y: [f64], @ptr mut out_w: [f64], @ptr mut out_h: [f64]) -> i32 = "bs_get_window_frame_by_handle"
     fn focus_window(handle: u64) -> i32 = "bs_focus_window"

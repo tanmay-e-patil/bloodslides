@@ -11,7 +11,9 @@ pub enum Tab {
 
 @derive(Eq)
 pub enum Msg {
-    Tick
+    Wake
+    FlushSession
+    SafetySync
     CloseControls
     SelectTab { idx: u64 }
     RequestTrust
@@ -48,7 +50,8 @@ pub struct AppState {
     pub trusted: bool
     pub hotkeys_count: i32
     pub active_tab: Tab
-    pub tick_counter: u64
+    pub wake_fd: i32
+    pub session_dirty: bool
     pub status_msg: str
     pub new_rule_app: str
     pub new_rule_ws: u64
@@ -507,14 +510,14 @@ priv fn tab_from_index(idx: u64) -> Tab {
 }
 
 priv fn theme_mode_to_index(mode: str) -> u64 {
-    if mode == "hex" { return 1 }
+    if mode == "clean" || mode == "hex" { return 1 }
     if mode == "auto" { return 2 }
     0
 }
 
 priv fn index_to_theme_mode(idx: u64) -> str {
     match idx {
-        1 => "hex",
+        1 => "clean",
         2 => "auto",
         _ => "blood",
     }
@@ -522,7 +525,7 @@ priv fn index_to_theme_mode(idx: u64) -> str {
 
 priv fn sync_theme(mut s: AppState, force_native: bool) needs { bloodslides.macos.MacWm } {
     let hour = bloodslides.macos.MacWm.local_hour().to_i64()
-    let next_hex = bloodslides.config.resolve_hex_theme(s.cfg.theme, hour)
+    let next_hex = bloodslides.config.resolve_clean_theme(s.cfg.theme, hour)
     let mode_idx = theme_mode_to_index(s.cfg.theme.mode).to_i32()
     if force_native || next_hex != s.is_hex_theme || hour != s.local_hour {
         s.local_hour = hour
@@ -585,14 +588,14 @@ priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm
     }
 }
 
-priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+priv fn apply_current_layout(mut s: AppState) needs { bloodslides.macos.MacWm } {
     s.preview_active = false
     refresh_menubar(s)
     if !s.trusted {
         return
     }
     if !s.eng.windows.is_empty() {
-        persist_session(s)
+        s.session_dirty = true
     }
     let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
     let ops = bloodslides.engine.compute_layout_ops(s.eng, screen, s.cfg.padding)
@@ -606,7 +609,7 @@ priv fn apply_current_layout(mut s: AppState) needs { std.sys.Env, std.sys.Fs, b
     bloodslides.engine.mark_parked_states(mut s.eng)
 }
 
-priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { bloodslides.macos.MacWm } {
     s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
     if !s.trusted {
         refresh_menubar(s)
@@ -652,18 +655,24 @@ priv fn ws_hud_summary(s: AppState) -> str {
     "Workspace $ws · $mode_lbl · $cnt windows"
 }
 
-priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+priv fn sync_if_dirty(mut s: AppState) needs { bloodslides.macos.MacWm } {
+    if s.eng.windows.is_empty() || bloodslides.macos.MacWm.poll_window_changes() != 0 {
+        sync_and_apply(mut s, false)
+    }
+}
+
+priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) needs { bloodslides.macos.MacWm } {
     match action {
         bloodslides.macos.HotkeyAction.None => {}
         bloodslides.macos.HotkeyAction.SwitchWorkspace { ws } => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             bloodslides.engine.switch_workspace(mut s.eng, ws)
             apply_current_layout(mut s)
             s.status_msg = "workspace $ws"
             show_ws_hud(s, ws_hud_summary(s))
         }
         bloodslides.macos.HotkeyAction.SwitchPreviousWorkspace => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             if bloodslides.engine.switch_to_previous_workspace(mut s.eng) {
                 apply_current_layout(mut s)
                 s.status_msg = "workspace ${s.eng.active_workspace}"
@@ -671,7 +680,7 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             }
         }
         bloodslides.macos.HotkeyAction.MoveToWorkspace { ws } => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             let fid = s.eng.focused_window_id
             if fid != 0 {
                 if bloodslides.engine.move_window_to_workspace(mut s.eng, fid, ws) {
@@ -682,7 +691,7 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             }
         }
         bloodslides.macos.HotkeyAction.FocusNext => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             let next_id = bloodslides.engine.cycle_focus(mut s.eng, true)
             if next_id != 0 {
                 apply_current_layout(mut s)
@@ -691,7 +700,7 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             }
         }
         bloodslides.macos.HotkeyAction.FocusPrev => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             let prev_id = bloodslides.engine.cycle_focus(mut s.eng, false)
             if prev_id != 0 {
                 apply_current_layout(mut s)
@@ -707,7 +716,7 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             show_ws_hud(s, ws_hud_summary(s))
         }
         bloodslides.macos.HotkeyAction.ToggleFloat => {
-            sync_and_apply(mut s, false)
+            sync_if_dirty(mut s)
             let fid = s.eng.focused_window_id
             if fid != 0 {
                 let _ = bloodslides.engine.toggle_floating(mut s.eng, fid)
@@ -738,7 +747,8 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         Msg.CloseControls => {
             s.controls_visible = false
         }
-        Msg.Tick => {
+        Msg.Wake => {
+            bloodslides.macos.MacWm.drain_wake_fd()
             loop {
                 let code = bloodslides.macos.MacWm.poll_hotkey()
                 if code == 0 {
@@ -750,6 +760,10 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                     continue
                 }
                 if code == 302 {
+                    if s.session_dirty && !s.eng.windows.is_empty() {
+                        persist_session(s)
+                        s.session_dirty = false
+                    }
                     cmds.quit()
                     break
                 }
@@ -784,11 +798,19 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                     }
                 }
             }
-            s.tick_counter += 1
-            if s.tick_counter % 60 == 0 {
-                sync_theme(mut s, false)
+            if !s.pending_rebalance && bloodslides.macos.MacWm.poll_window_changes() != 0 {
+                sync_and_apply(mut s, false)
             }
-            if !s.pending_rebalance && (bloodslides.macos.MacWm.poll_window_changes() != 0 || s.tick_counter % 36 == 0) {
+        }
+        Msg.FlushSession => {
+            if s.session_dirty && !s.eng.windows.is_empty() {
+                persist_session(s)
+            }
+            s.session_dirty = false
+        }
+        Msg.SafetySync => {
+            sync_theme(mut s, false)
+            if !s.pending_rebalance {
                 sync_and_apply(mut s, false)
             }
         }
@@ -1182,33 +1204,29 @@ priv fn draw_hour_stepper_row(
 }
 
 priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
-    let active_lbl = if s.is_hex_theme { "Active: Hex" } else { "Active: Blood" }
     let start_txt = bloodslides.config.format_hour(s.cfg.theme.blood_start_hour)
     let end_txt = bloodslides.config.format_hour(s.cfg.theme.blood_end_hour)
 
-    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-        v.text_box("t", "Theme", .Hug, .Hug, st.pane_title)
-        draw_pill(mut v, "active_pill", active_lbl, st.keycap_box, st.keycap_txt)
-    }
+    v.text_box("t", "Theme", .Hug, .Hug, st.pane_title)
 
     v.col("mode_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
         v.text_box("lbl", "APPEARANCE", .Hug, .Hug, st.section_lbl)
         ui.kit.segments(
             mut v,
             "theme_seg",
-            ["Blood", "Hex", "Auto"],
+            ["Blood", "Clean", "Auto"],
             theme_mode_to_index(s.cfg.theme.mode),
             246.0,
             .Dark,
             { idx => Msg.SetThemeMode { mode: index_to_theme_mode(idx) } },
         )
-        let desc = if s.cfg.theme.mode == "hex" {
-            "Neutral monochrome dark slate with a black-and-white menu bar icon."
+        let desc = if s.cfg.theme.mode == "clean" || s.cfg.theme.mode == "hex" {
+            "Sterile monochrome dark slate with a black-and-white menu bar icon."
         } else if s.cfg.theme.mode == "auto" {
             if s.is_hex_theme {
-                "Hex during the day. Converts to Blood from $start_txt to $end_txt."
+                "Clean during the day. Converts to Blood from $start_txt to $end_txt."
             } else {
-                "Blood is active now ($start_txt – $end_txt). Returns to Hex at $end_txt."
+                "Blood is active now ($start_txt – $end_txt). Returns to Clean at $end_txt."
             }
         } else {
             "Crimson and warm charcoal with the red bloodslides menu bar icon."
@@ -1231,11 +1249,14 @@ priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         ui.kit.divider_h(mut v, "sched_div", .Dark)
         draw_hour_stepper_row(mut v, "h_start", "Switch to Blood", s.cfg.theme.blood_start_hour, move Msg.AdjustBloodStart { delta: -1 }, move Msg.AdjustBloodStart { delta: 1 }, st)
         ui.kit.divider_h(mut v, "sched_div2", .Dark)
-        draw_hour_stepper_row(mut v, "h_end", "Return to Hex", s.cfg.theme.blood_end_hour, move Msg.AdjustBloodEnd { delta: -1 }, move Msg.AdjustBloodEnd { delta: 1 }, st)
+        draw_hour_stepper_row(mut v, "h_end", "Return to Clean", s.cfg.theme.blood_end_hour, move Msg.AdjustBloodEnd { delta: -1 }, move Msg.AdjustBloodEnd { delta: 1 }, st)
     }
 }
 
 priv fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    if !s.controls_visible {
+        return
+    }
     let st = make_hex_styles(mut v, s.is_hex_theme)
 
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: st.root_bg }) { mut v =>
@@ -1275,6 +1296,7 @@ pub fn main() -> u8 {
             bloodslides.engine.restore_session(mut eng, sess)
         }
         let trusted = bloodslides.macos.MacWm.is_trusted() != 0
+        let wake_fd = bloodslides.macos.MacWm.wake_fd()
         let hk_count = bloodslides.macos.MacWm.register_hotkeys()
         defer {
             bloodslides.macos.MacWm.restore_all_parked()
@@ -1282,7 +1304,7 @@ pub fn main() -> u8 {
         }
 
         let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
-        let initial_hex = bloodslides.config.resolve_hex_theme(cfg.theme, initial_hour)
+        let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
         let state = AppState {
             controls_visible: !trusted,
             eng: move eng,
@@ -1290,7 +1312,8 @@ pub fn main() -> u8 {
             trusted: trusted,
             hotkeys_count: hk_count,
             active_tab: Tab.Workspaces,
-            tick_counter: 0,
+            wake_fd: wake_fd,
+            session_dirty: false,
             status_msg: if trusted {
                 "ready · ⌥1–9 switch · ⌥M monocle/split · ⌥J/K cycle"
             } else {
@@ -1318,7 +1341,13 @@ pub fn main() -> u8 {
         while r.next(
             mut state,
             { s, mut sh =>
-                sh.every("workspace", std.time.Duration { ns: 16_000_000 }, Msg.Tick)
+                if s.wake_fd >= 0 {
+                    sh.fd(s.wake_fd, Msg.Wake)
+                }
+                if s.session_dirty {
+                    sh.every("save_session", std.time.Duration { ns: 1_000_000_000 }, Msg.FlushSession)
+                }
+                sh.every("safety_sync", std.time.Duration { ns: 30_000_000_000 }, Msg.SafetySync)
                 sh.window_with(ui.app.MAIN, "bloodslides", ui.app.WindowSpec {
                     kind: ui.app.WindowKind.Standard {
                         initial_size: ui.app.Size { w: 880.0, h: 620.0 },

@@ -11,6 +11,8 @@
 #import <os/log.h>
 #import <string.h>
 #import <unistd.h>
+#import <fcntl.h>
+#import <errno.h>
 
 // Private but standard macOS SPI used by AeroSpace/yabai/Hammerspoon to get stable CGWindowIDs.
 extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *identifier) __attribute__((weak_import));
@@ -46,6 +48,44 @@ static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static int32_t g_hotkey_queue[BS_HOTKEY_QUEUE_CAP];
 static int32_t g_queue_head = 0;
 static int32_t g_queue_tail = 0;
+
+// Non-blocking self-pipe for instant event-driven wakeup of Blood ui.app Runner.
+static int g_wake_pipe[2] = {-1, -1};
+static pthread_once_t g_wake_pipe_once = PTHREAD_ONCE_INIT;
+
+static void bs_init_wake_pipe(void) {
+    if (pipe(g_wake_pipe) != 0) {
+        g_wake_pipe[0] = -1;
+        g_wake_pipe[1] = -1;
+        return;
+    }
+    for (int i = 0; i < 2; i++) {
+        int flags = fcntl(g_wake_pipe[i], F_GETFL, 0);
+        if (flags >= 0) fcntl(g_wake_pipe[i], F_SETFL, flags | O_NONBLOCK);
+        fcntl(g_wake_pipe[i], F_SETFD, FD_CLOEXEC);
+    }
+}
+
+static void bs_signal_wake(void) {
+    pthread_once(&g_wake_pipe_once, bs_init_wake_pipe);
+    if (g_wake_pipe[1] < 0) return;
+    uint8_t byte = 1;
+    ssize_t r;
+    do {
+        r = write(g_wake_pipe[1], &byte, 1);
+    } while (r < 0 && errno == EINTR);
+}
+
+int32_t bs_wake_fd(void) {
+    pthread_once(&g_wake_pipe_once, bs_init_wake_pipe);
+    return (int32_t)g_wake_pipe[0];
+}
+
+void bs_drain_wake_fd(void) {
+    if (g_wake_pipe[0] < 0) return;
+    uint8_t buf[64];
+    while (read(g_wake_pipe[0], buf, sizeof(buf)) > 0) {}
+}
 
 enum { BSHudCount = 9 };
 static int32_t g_initial_workspace = 1;
@@ -252,6 +292,8 @@ static id g_command_monitor;
 static NSStatusItem *g_status_item = nil;
 static BSMenuTarget *g_menu_target = nil;
 static NSMenuItem *g_ws_menu_items[9] = {0};
+static int32_t g_last_menubar_ws = -1;
+static int32_t g_last_menubar_mask = -1;
 
 typedef struct {
     uint64_t handle;
@@ -318,6 +360,7 @@ static void bs_push_hotkey_event(int32_t code) {
         g_queue_tail = next_tail;
     }
     pthread_mutex_unlock(&g_queue_lock);
+    bs_signal_wake();
 }
 
 static void bs_clear_snapshot(void) {
@@ -485,33 +528,83 @@ static int32_t bs_contains_wid(const CGWindowID *ids, int32_t count, CGWindowID 
 // AX and workspace callbacks run on the main run loop. Coalesce bursts
 // (launch, activation, first window) before entering the Blood layout engine.
 static bool g_windows_dirty;
-static double g_retry_at;
+static uint64_t g_retry_generation;
 // Activation can precede both the first onscreen window and its AX object.
 static pid_t g_launch_pid;
 static char g_launch_name[128];
 static bool g_preview_available;
 static double g_launch_width;
-static double g_launch_start, g_launch_probe;
-static AXObserverRef g_front_observer;
-static pid_t g_observed_pid;
+static double g_launch_start;
+static dispatch_source_t g_launch_timer;
+
+#define BS_MAX_OBSERVERS 64
+typedef struct {
+    pid_t pid;
+    AXObserverRef observer;
+} BSAppObserver;
+static BSAppObserver g_observers[BS_MAX_OBSERVERS];
+static int32_t g_observer_count = 0;
+
+static void bs_schedule_retry(double delay_sec) {
+    uint64_t gen = ++g_retry_generation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay_sec * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (gen != g_retry_generation) return;
+        g_windows_dirty = true;
+        bs_signal_wake();
+    });
+}
+
+static void bs_stop_launch_probe(void) {
+    if (g_launch_timer != nil) {
+        dispatch_source_cancel(g_launch_timer);
+        g_launch_timer = nil;
+    }
+}
+
+static void bs_start_launch_probe(void) {
+    bs_stop_launch_probe();
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 32 * NSEC_PER_MSEC),
+                              32 * NSEC_PER_MSEC, 8 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        if (!g_launch_pid || CACurrentMediaTime() - g_launch_start > 4.0) {
+            g_launch_pid = 0;
+            bs_stop_launch_probe();
+            bs_signal_wake();
+            return;
+        }
+        CGWindowID ids[1024];
+        NSMutableSet *owners = [NSMutableSet set];
+        bs_collect_visible_window_ids(ids, owners, 1024, NULL);
+        if ([owners containsObject:@(g_launch_pid)]) {
+            g_windows_dirty = true;
+            bs_stop_launch_probe();
+            bs_signal_wake();
+        }
+    });
+    g_launch_timer = timer;
+    dispatch_resume(timer);
+}
 
 static void bs_window_changed(AXObserverRef observer, AXUIElementRef element,
                               CFStringRef notification, void *context) {
+    (void)observer;
+    (void)element;
+    (void)context;
     g_windows_dirty = true;
+    bs_signal_wake();
     // AX can announce creation before WindowServer lists the window.
     if (CFEqual(notification, kAXWindowCreatedNotification))
-        g_retry_at = CACurrentMediaTime() + 0.08;
+        bs_schedule_retry(0.08);
 }
 
-static void bs_observe_front(pid_t pid) {
-    if (g_front_observer && pid == g_observed_pid) return;
-    if (g_front_observer) {
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(g_front_observer),
-                              kCFRunLoopCommonModes);
-        CFRelease(g_front_observer);
-        g_front_observer = NULL;
-    }
+static void bs_observe_app(pid_t pid) {
     if (pid <= 0 || pid == getpid()) return;
+    for (int32_t i = 0; i < g_observer_count; i++) {
+        if (g_observers[i].pid == pid) return;
+    }
+    if (g_observer_count >= BS_MAX_OBSERVERS) return;
     AXObserverRef observer = NULL;
     if (AXObserverCreate(pid, bs_window_changed, &observer) != kAXErrorSuccess) return;
     AXUIElementRef app = AXUIElementCreateApplication(pid);
@@ -523,15 +616,53 @@ static void bs_observe_front(pid_t pid) {
         CFRelease(observer);
         return;
     }
-    g_observed_pid = pid;
-    g_front_observer = observer;
+    g_observers[g_observer_count].pid = pid;
+    g_observers[g_observer_count].observer = observer;
+    g_observer_count++;
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
+}
+
+static void bs_unobserve_app(pid_t pid) {
+    for (int32_t i = 0; i < g_observer_count; i++) {
+        if (g_observers[i].pid == pid) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(g_observers[i].observer),
+                                  kCFRunLoopCommonModes);
+            CFRelease(g_observers[i].observer);
+            g_observers[i] = g_observers[g_observer_count - 1];
+            g_observer_count--;
+            return;
+        }
+    }
+}
+
+static void bs_unobserve_all(void) {
+    for (int32_t i = 0; i < g_observer_count; i++) {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(g_observers[i].observer),
+                              kCFRunLoopCommonModes);
+        CFRelease(g_observers[i].observer);
+    }
+    g_observer_count = 0;
+}
+
+static void bs_prune_observers(NSSet<NSNumber *> *active_pids) {
+    int32_t i = 0;
+    while (i < g_observer_count) {
+        if (![active_pids containsObject:@(g_observers[i].pid)]) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(g_observers[i].observer),
+                                  kCFRunLoopCommonModes);
+            CFRelease(g_observers[i].observer);
+            g_observers[i] = g_observers[g_observer_count - 1];
+            g_observer_count--;
+        } else {
+            i++;
+        }
+    }
 }
 
 // A positive result is a one-shot preview. A negative result cancels
 // a preview whose app exited or never produced a managed window.
 int32_t bs_poll_launch(uint8_t *name, int32_t cap, double *width) {
-    if (!g_launch_pid || CACurrentMediaTime() - g_launch_start > 4) return -1;
+    if (!g_launch_pid || CACurrentMediaTime() - g_launch_start > 4.0) return -1;
     if (!g_preview_available) return 0;
     g_preview_available = false;
     *width = g_launch_width;
@@ -541,21 +672,6 @@ int32_t bs_poll_launch(uint8_t *name, int32_t cap, double *width) {
 int32_t bs_poll_window_changes(void) {
     bool dirty = g_windows_dirty;
     g_windows_dirty = false;
-    if (g_retry_at && CACurrentMediaTime() >= g_retry_at) {
-        g_retry_at = 0;
-        dirty = true;
-    }
-    if (g_launch_pid && CACurrentMediaTime() >= g_launch_probe) {
-        if (CACurrentMediaTime() - g_launch_start > 4) {
-            g_launch_pid = 0;
-        } else if (!dirty) {
-            g_launch_probe = CACurrentMediaTime() + 0.032;
-            CGWindowID ids[1024];
-            NSMutableSet *owners = [NSMutableSet set];
-            bs_collect_visible_window_ids(ids, owners, 1024, NULL);
-            dirty = [owners containsObject:@(g_launch_pid)];
-        }
-    }
     return dirty;
 }
 
@@ -583,7 +699,7 @@ int32_t bs_refresh_windows(void) {
 
         // Avoid blocking on AX while an application is still launching.
         if (filter_owners && ![owners containsObject:@(front_pid)]) front_pid = -1;
-        bs_observe_front(front_pid);
+        bs_observe_app(front_pid);
         uint64_t focused_handle = 0;
         if (front_pid > 0 && front_pid != self_pid) {
             AXUIElementRef front_ax = AXUIElementCreateApplication(front_pid);
@@ -601,14 +717,30 @@ int32_t bs_refresh_windows(void) {
             }
         }
 
+        static NSArray *s_ax_keys = nil;
+        static dispatch_once_t s_keys_once;
+        dispatch_once(&s_keys_once, ^{
+            s_ax_keys = @[(__bridge NSString *)kAXMinimizedAttribute,
+                          (__bridge NSString *)kAXRoleAttribute,
+                          (__bridge NSString *)kAXSubroleAttribute,
+                          (__bridge NSString *)kAXPositionAttribute,
+                          (__bridge NSString *)kAXSizeAttribute,
+                          (__bridge NSString *)kAXTitleAttribute];
+        });
+
+        NSMutableSet<NSNumber *> *observed_pids = [NSMutableSet set];
+        if (front_pid > 0 && front_pid != self_pid) [observed_pids addObject:@(front_pid)];
+
         NSArray<NSRunningApplication *> *apps = [ws runningApplications];
         for (NSRunningApplication *app in apps) {
             if (g_window_count >= BS_MAX_WINDOWS) break;
-            if (app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+            // Filter by PID & visible window ownership FIRST to avoid LaunchServices XPC
+            // round-trips (_LSCopyApplicationInformation) on hundreds of background daemons.
             pid_t pid = app.processIdentifier;
             if (pid == self_pid || pid <= 0) continue;
-            if (app.isHidden) continue;
             if (filter_owners && ![owners containsObject:@(pid)]) continue;
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+            if (app.isHidden) continue;
 
             AXUIElementRef app_ax = AXUIElementCreateApplication(pid);
             if (app_ax == NULL) continue;
@@ -617,6 +749,9 @@ int32_t bs_refresh_windows(void) {
             AXError err = AXUIElementCopyAttributeValue(app_ax, kAXWindowsAttribute, &windows_ref);
             CFRelease(app_ax);
             if (err != kAXErrorSuccess || windows_ref == NULL) continue;
+
+            bs_observe_app(pid);
+            [observed_pids addObject:@(pid)];
 
             CFArrayRef win_array = (CFArrayRef)windows_ref;
             CFIndex count = CFArrayGetCount(win_array);
@@ -638,20 +773,14 @@ int32_t bs_refresh_windows(void) {
 
                 // Read each window in one IPC round trip. Some accessibility
                 // providers only implement individual attribute requests.
-                NSArray *keys = @[(__bridge NSString *)kAXMinimizedAttribute,
-                                  (__bridge NSString *)kAXRoleAttribute,
-                                  (__bridge NSString *)kAXSubroleAttribute,
-                                  (__bridge NSString *)kAXPositionAttribute,
-                                  (__bridge NSString *)kAXSizeAttribute,
-                                  (__bridge NSString *)kAXTitleAttribute];
                 CFArrayRef values = NULL;
-                AXError read = AXUIElementCopyMultipleAttributeValues(win, (__bridge CFArrayRef)keys, 0, &values);
+                AXError read = AXUIElementCopyMultipleAttributeValues(win, (__bridge CFArrayRef)s_ax_keys, 0, &values);
                 NSArray *attrs = CFBridgingRelease(values);
                 double wx = 0, wy = 0, ww = 0, wh = 0;
                 NSString *title = nil;
-                if (read != kAXErrorSuccess || attrs.count != keys.count) {
+                if (read != kAXErrorSuccess || attrs.count != s_ax_keys.count) {
                     NSMutableArray *fallback = [NSMutableArray array];
-                    for (NSString *key in keys) {
+                    for (NSString *key in s_ax_keys) {
                         CFTypeRef value = NULL;
                         AXUIElementCopyAttributeValue(win, (__bridge CFStringRef)key, &value);
                         [fallback addObject:CFBridgingRelease(value) ?: NSNull.null];
@@ -706,10 +835,12 @@ int32_t bs_refresh_windows(void) {
                     os_log_info(OS_LOG_DEFAULT, "Bloodslides discovered pid=%d after %.1f ms",
                                 pid, (CACurrentMediaTime() - g_launch_start) * 1000);
                     g_launch_pid = 0;
+                    bs_stop_launch_probe();
                 }
             }
             CFRelease(windows_ref);
         }
+        bs_prune_observers(observed_pids);
 
         double scan_ms = (CACurrentMediaTime() - scan_start) * 1000;
         if (scan_ms > 30 || previous_count != g_window_count)
@@ -899,37 +1030,43 @@ static void bs_apply_ax_frame_step(AXUIElementRef ax_win, BSRect prev, BSRect ne
     if (size_val) CFRelease(size_val);
 }
 
+static int32_t bs_apply_instant_frame(AXUIElementRef ax_win, BSRect target, bool unparking) {
+    if (ax_win == NULL) return 0;
+    CGPoint pt = CGPointMake(target.x, target.y);
+    CGSize sz = CGSizeMake(target.w, target.h);
+    AXValueRef pos_val = AXValueCreate(kAXValueCGPointType, &pt);
+    AXValueRef size_val = AXValueCreate(kAXValueCGSizeType, &sz);
+
+    AXError e1 = AXUIElementSetAttributeValue(ax_win, kAXPositionAttribute, pos_val);
+    AXError e2 = AXUIElementSetAttributeValue(ax_win, kAXSizeAttribute, size_val);
+    if (unparking) {
+        // Re-apply once when restoring from the parking corner in case macOS clamped the first move.
+        AXUIElementSetAttributeValue(ax_win, kAXPositionAttribute, pos_val);
+        AXUIElementSetAttributeValue(ax_win, kAXSizeAttribute, size_val);
+    }
+
+    if (pos_val) CFRelease(pos_val);
+    if (size_val) CFRelease(size_val);
+    return (e1 == kAXErrorSuccess || e2 == kAXErrorSuccess) ? 1 : 0;
+}
+
 int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h) {
     bs_deactivate_anim_handle(handle);
     BSWindowEntry *entry = bs_find_entry(handle);
     if (entry == NULL || entry->ax_win == NULL) return 0;
 
+    bool unparking = bs_has_pre_park(handle) != 0;
     AXUIElementRef app_ax = NULL;
     Boolean enhanced = bs_disable_enhanced_ui(entry->pid, &app_ax);
-
-    CGPoint pt = CGPointMake(x, y);
-    CGSize sz = CGSizeMake(w, h);
-    AXValueRef pos_val = AXValueCreate(kAXValueCGPointType, &pt);
-    AXValueRef size_val = AXValueCreate(kAXValueCGSizeType, &sz);
-
-    // Move on-screen first, then resize, then re-apply position & size in case macOS clamped during unparking
-    AXError e1 = AXUIElementSetAttributeValue(entry->ax_win, kAXPositionAttribute, pos_val);
-    AXError e2 = AXUIElementSetAttributeValue(entry->ax_win, kAXSizeAttribute, size_val);
-    AXUIElementSetAttributeValue(entry->ax_win, kAXPositionAttribute, pos_val);
-    AXUIElementSetAttributeValue(entry->ax_win, kAXSizeAttribute, size_val);
-
-    if (pos_val) CFRelease(pos_val);
-    if (size_val) CFRelease(size_val);
+    int32_t ok = bs_apply_instant_frame(entry->ax_win, (BSRect){x, y, w, h}, unparking);
     bs_restore_enhanced_ui(app_ax, enhanced);
 
-    double ax = x, ay = y, aw = w, ah = h;
-    bs_get_window_rect(entry->ax_win, &ax, &ay, &aw, &ah);
-    entry->x = ax;
-    entry->y = ay;
-    entry->w = aw > 0.0 ? aw : w;
-    entry->h = ah > 0.0 ? ah : h;
+    entry->x = x;
+    entry->y = y;
+    entry->w = w;
+    entry->h = h;
     bs_clear_pre_park(handle);
-    return (e1 == kAXErrorSuccess || e2 == kAXErrorSuccess) ? 1 : 0;
+    return ok;
 }
 
 void bs_begin_frame_batch(void) {
@@ -1045,6 +1182,16 @@ int32_t bs_commit_frame_batch(int32_t animate) {
         BSAnimItem next_items[BS_MAX_WINDOWS];
         int32_t next_count = 0;
 
+        typedef struct {
+            uint64_t handle;
+            pid_t pid;
+            AXUIElementRef ax_win;
+            BSRect target;
+            bool unparking;
+        } BSInstantItem;
+        BSInstantItem instant_items[BS_MAX_WINDOWS];
+        int32_t instant_count = 0;
+
         for (int32_t i = 0; i < count; i++) {
             uint64_t handle = g_staged_frames[i].handle;
             BSRect target = g_staged_frames[i].target;
@@ -1068,17 +1215,29 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             }
             pthread_mutex_unlock(&g_anim_lock);
 
+            // Fast-path parked or non-animated windows without redundant AX reads.
+            bool is_parked = bs_has_pre_park(handle) != 0 || bs_is_near_parking(cur, px, py);
+            if (!allow_anim || is_parked || cur.w < 50.0 || cur.h < 50.0) {
+                bs_deactivate_anim_handle(handle);
+                CFRetain(entry->ax_win);
+                instant_items[instant_count].handle = handle;
+                instant_items[instant_count].pid = entry->pid;
+                instant_items[instant_count].ax_win = entry->ax_win;
+                instant_items[instant_count].target = target;
+                instant_items[instant_count].unparking = is_parked;
+                instant_count++;
+                entry->x = target.x;
+                entry->y = target.y;
+                entry->w = target.w;
+                entry->h = target.h;
+                bs_clear_pre_park(handle);
+                continue;
+            }
+
             if (!found_running && !place_once) {
                 double cx = entry->x, cy = entry->y, cw = entry->w, ch = entry->h;
                 bs_get_window_rect(entry->ax_win, &cx, &cy, &cw, &ch);
                 cur = (BSRect){cx, cy, cw > 0.0 ? cw : entry->w, ch > 0.0 ? ch : entry->h};
-            }
-
-            // Parked windows snap immediately instead of sliding in from the parking corner.
-            bool is_parked = bs_has_pre_park(handle) != 0 || bs_is_near_parking(cur, px, py);
-            if (!allow_anim || is_parked || cur.w < 50.0 || cur.h < 50.0) {
-                bs_set_window_frame(handle, target.x, target.y, target.w, target.h);
-                continue;
             }
 
             // A correctly reserved tile may be clamped below the menu bar.
@@ -1114,6 +1273,36 @@ int32_t bs_commit_frame_batch(int32_t animate) {
             entry->w = target.w;
             entry->h = target.h;
             bs_clear_pre_park(handle);
+        }
+
+        // Execute instant/unparked snaps in parallel across PIDs (toggling AXEnhancedUserInterface once per PID).
+        if (instant_count > 0) {
+            pid_t unique_pids[BS_MAX_WINDOWS];
+            int32_t unique_pid_count = 0;
+            for (int32_t i = 0; i < instant_count; i++) {
+                pid_t p = instant_items[i].pid;
+                bool seen = false;
+                for (int32_t j = 0; j < unique_pid_count; j++) {
+                    if (unique_pids[j] == p) { seen = true; break; }
+                }
+                if (!seen) unique_pids[unique_pid_count++] = p;
+            }
+            BSInstantItem *items_ptr = instant_items;
+            pid_t *pids_ptr = unique_pids;
+            dispatch_apply((size_t)unique_pid_count, DISPATCH_APPLY_AUTO, ^(size_t pid_idx) {
+                pid_t p = pids_ptr[pid_idx];
+                AXUIElementRef app_ax = NULL;
+                Boolean enhanced = bs_disable_enhanced_ui(p, &app_ax);
+                for (int32_t i = 0; i < instant_count; i++) {
+                    if (items_ptr[i].pid == p) {
+                        bs_apply_instant_frame(items_ptr[i].ax_win, items_ptr[i].target, items_ptr[i].unparking);
+                    }
+                }
+                bs_restore_enhanced_ui(app_ax, enhanced);
+            });
+            for (int32_t i = 0; i < instant_count; i++) {
+                CFRelease(instant_items[i].ax_win);
+            }
         }
 
         double interval = 1.0 / MAX(60, NSScreen.screens.firstObject.maximumFramesPerSecond);
@@ -1225,6 +1414,7 @@ int32_t bs_commit_frame_batch(int32_t animate) {
                     if (my_gen == g_anim_generation) bs_clear_overlay();
                 });
                 g_anim_done_pending = 1;
+                bs_signal_wake();
             }
             pthread_mutex_unlock(&g_anim_lock);
           });
@@ -1320,6 +1510,89 @@ int32_t bs_park_window(uint64_t handle) {
         entry->y = py;
     }
     return (e == kAXErrorSuccess) ? 1 : 0;
+}
+
+static uint64_t g_staged_parks[BS_MAX_WINDOWS];
+static int32_t g_staged_park_count = 0;
+
+void bs_stage_park_window(uint64_t handle) {
+    for (int32_t i = 0; i < g_staged_park_count; i++) {
+        if (g_staged_parks[i] == handle) return;
+    }
+    if (g_staged_park_count < BS_MAX_WINDOWS) {
+        g_staged_parks[g_staged_park_count++] = handle;
+    }
+}
+
+int32_t bs_commit_park_batch(void) {
+    int32_t count = g_staged_park_count;
+    g_staged_park_count = 0;
+    if (count <= 0) return 0;
+
+    double px = 0.0, py = 0.0;
+    bs_get_parking_point(&px, &py);
+
+    typedef struct {
+        BSWindowEntry *entry;
+        pid_t pid;
+        AXUIElementRef ax_win;
+    } BSParkTask;
+    BSParkTask tasks[BS_MAX_WINDOWS];
+    int32_t task_count = 0;
+
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t handle = g_staged_parks[i];
+        bs_deactivate_anim_handle(handle);
+        BSWindowEntry *entry = bs_find_entry(handle);
+        if (entry == NULL || entry->ax_win == NULL) continue;
+        if (bs_has_pre_park(handle) && entry->x >= px - 2.0 && entry->y >= py - 2.0) continue;
+        if (entry->x < px - 40.0 || entry->y < py - 40.0) {
+            bs_record_pre_park(handle, entry->x, entry->y, entry->w, entry->h);
+        }
+        CFRetain(entry->ax_win);
+        tasks[task_count].entry = entry;
+        tasks[task_count].pid = entry->pid;
+        tasks[task_count].ax_win = entry->ax_win;
+        task_count++;
+    }
+    if (task_count == 0) return 0;
+
+    pid_t unique_pids[BS_MAX_WINDOWS];
+    int32_t unique_pid_count = 0;
+    for (int32_t i = 0; i < task_count; i++) {
+        pid_t p = tasks[i].pid;
+        bool seen = false;
+        for (int32_t j = 0; j < unique_pid_count; j++) {
+            if (unique_pids[j] == p) { seen = true; break; }
+        }
+        if (!seen) unique_pids[unique_pid_count++] = p;
+    }
+
+    BSParkTask *tasks_ptr = tasks;
+    pid_t *pids_ptr = unique_pids;
+    dispatch_apply((size_t)unique_pid_count, DISPATCH_APPLY_AUTO, ^(size_t pid_idx) {
+        pid_t p = pids_ptr[pid_idx];
+        AXUIElementRef app_ax = NULL;
+        Boolean enhanced = bs_disable_enhanced_ui(p, &app_ax);
+        CGPoint pt = CGPointMake(px, py);
+        AXValueRef pos_val = AXValueCreate(kAXValueCGPointType, &pt);
+        for (int32_t i = 0; i < task_count; i++) {
+            if (tasks_ptr[i].pid == p) {
+                AXError e = AXUIElementSetAttributeValue(tasks_ptr[i].ax_win, kAXPositionAttribute, pos_val);
+                if (e == kAXErrorSuccess) {
+                    tasks_ptr[i].entry->x = px;
+                    tasks_ptr[i].entry->y = py;
+                }
+            }
+        }
+        if (pos_val) CFRelease(pos_val);
+        bs_restore_enhanced_ui(app_ax, enhanced);
+    });
+
+    for (int32_t i = 0; i < task_count; i++) {
+        CFRelease(tasks[i].ax_win);
+    }
+    return task_count;
 }
 
 void bs_restore_all_parked(void) {
@@ -1502,8 +1775,13 @@ int32_t bs_register_hotkeys(void) {
             [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
                             usingBlock:^(NSNotification *note) {
                 NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
-                if ([note.name isEqual:NSWorkspaceDidTerminateApplicationNotification] &&
-                    app.processIdentifier == g_launch_pid) g_launch_pid = 0;
+                if ([note.name isEqual:NSWorkspaceDidTerminateApplicationNotification]) {
+                    bs_unobserve_app(app.processIdentifier);
+                    if (app.processIdentifier == g_launch_pid) {
+                        g_launch_pid = 0;
+                        bs_stop_launch_probe();
+                    }
+                }
                 if (app.processIdentifier == getpid() ||
                     app.activationPolicy != NSApplicationActivationPolicyRegular) return;
                 if ([note.name isEqual:NSWorkspaceWillLaunchApplicationNotification] ||
@@ -1520,11 +1798,13 @@ int32_t bs_register_hotkeys(void) {
                         // estimate avoids an equal split followed by a nudge.
                         g_launch_width = [app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"] ? 740 : 0;
                         g_launch_pid = pid;
-                        g_launch_start = g_launch_probe = CACurrentMediaTime();
+                        g_launch_start = CACurrentMediaTime();
+                        bs_start_launch_probe();
                     }
                 }
                 g_windows_dirty = true;
-                g_retry_at = CACurrentMediaTime() + 0.08;
+                bs_signal_wake();
+                bs_schedule_retry(0.08);
             }];
         }
         [[NSNotificationCenter defaultCenter]
@@ -1553,7 +1833,8 @@ int32_t bs_poll_hotkey(void) {
 void bs_unregister_hotkeys(void) {
     bs_stop_animations_sync();
     bs_stop_swipes();
-    bs_observe_front(0);
+    bs_stop_launch_probe();
+    bs_unobserve_all();
     bs_restore_all_parked();
     for (int32_t i = 0; i < g_hotkey_ref_count; i++) {
         if (g_hotkey_refs[i] != NULL) {
@@ -1578,6 +1859,8 @@ void bs_unregister_hotkeys(void) {
         [[NSStatusBar systemStatusBar] removeStatusItem:g_status_item];
         g_status_item = nil;
         g_menu_target = nil;
+        g_last_menubar_ws = -1;
+        g_last_menubar_mask = -1;
         for (int i = 0; i < 9; i++) {
             g_ws_menu_items[i] = nil;
         }
@@ -1694,6 +1977,11 @@ void bs_set_theme(int32_t is_hex, int32_t mode_code) {
 }
 
 void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
+    if (g_status_item != nil && active_ws == g_last_menubar_ws && occupied_mask == g_last_menubar_mask) {
+        return;
+    }
+    g_last_menubar_ws = active_ws;
+    g_last_menubar_mask = occupied_mask;
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             if (g_status_item == nil) {
@@ -1737,7 +2025,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
 
                 NSMenuItem *themeRoot = [[NSMenuItem alloc] initWithTitle:@"Theme" action:nil keyEquivalent:@""];
                 NSMenu *themeMenu = [[NSMenu alloc] initWithTitle:@"Theme"];
-                NSArray<NSString *> *themeTitles = @[ @"Blood", @"Hex", @"Auto (Schedule)" ];
+                NSArray<NSString *> *themeTitles = @[ @"Blood", @"Clean", @"Auto (Schedule)" ];
                 for (int i = 0; i < 3; i++) {
                     NSMenuItem *ti = [[NSMenuItem alloc] initWithTitle:themeTitles[i]
                                                                 action:@selector(onSelectThemeMode:)

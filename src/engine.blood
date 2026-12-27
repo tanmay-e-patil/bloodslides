@@ -768,14 +768,19 @@ pub fn apply_ops(ops: Vec<WindowOp>) -> bool needs { bloodslides.macos.MacWm } {
     if focus_id != 0 {
         let _ = bloodslides.macos.MacWm.focus_window(focus_id)
     }
+    let has_parks = false
     for i in 0..ops.len() {
         match ops[i] {
             WindowOp.Park { id } => {
-                let _ = bloodslides.macos.MacWm.park_window(id)
+                bloodslides.macos.MacWm.stage_park_window(id)
+                has_parks = true
             }
             WindowOp.Focus { .. } => {}
             WindowOp.SetFrame { .. } => {}
         }
+    }
+    if has_parks {
+        let _ = bloodslides.macos.MacWm.commit_park_batch()
     }
     animated
 }

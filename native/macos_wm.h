@@ -27,11 +27,17 @@ int32_t bs_window_app_name(int32_t idx, uint8_t *buf, int32_t cap);
 int32_t bs_window_title(int32_t idx, uint8_t *buf, int32_t cap);
 void bs_window_frame(int32_t idx, double *x, double *y, double *w, double *h);
 
+// Event-driven wakeup pipe for Blood ui.app Shell.fd
+int32_t bs_wake_fd(void);
+void bs_drain_wake_fd(void);
+
 // Window manipulation
 int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h);
 void bs_begin_frame_batch(void);
 void bs_stage_window_frame(uint64_t handle, double x, double y, double w, double h);
 int32_t bs_commit_frame_batch(int32_t animate);
+void bs_stage_park_window(uint64_t handle);
+int32_t bs_commit_park_batch(void);
 int32_t bs_poll_animation_done(void);
 int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, double *w, double *h);
 int32_t bs_focus_window(uint64_t handle);
