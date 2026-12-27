@@ -40,85 +40,55 @@ static int32_t g_hotkey_queue[BS_HOTKEY_QUEUE_CAP];
 static int32_t g_queue_head = 0;
 static int32_t g_queue_tail = 0;
 
-// Floating Hex-style workspace HUD state
+enum { BSHudCount = 9 };
+static const CGFloat BSHudCellSize = 30.0;
+static const CGFloat BSHudStep = 34.0;
+static const CGFloat BSHudPadding = 6.0;
+
 @interface BSHudView : NSView
-@property (nonatomic, assign) int32_t activeWs;
-@property (nonatomic, assign) int32_t occupiedMask;
-@property (nonatomic, copy) NSString *subtitleText;
+- (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask;
 @end
 
-@implementation BSHudView
-
-- (BOOL)isFlipped {
-    return NO;
+@implementation BSHudView {
+    NSView *_selection;
+    NSTextField *_digits[BSHudCount];
 }
 
-- (void)drawRect:(NSRect)dirtyRect {
-    (void)dirtyRect;
-    NSRect bounds = self.bounds;
-    NSRect card = NSInsetRect(bounds, 4.0, 4.0);
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
 
-    // Hex dark obsidian squircle background + hairline border
-    NSBezierPath *bgPath = [NSBezierPath bezierPathWithRoundedRect:card xRadius:14.0 yRadius:14.0];
-    [[NSColor colorWithSRGBRed:0.067 green:0.071 blue:0.086 alpha:0.94] setFill];
-    [bgPath fill];
-    [[NSColor colorWithSRGBRed:0.180 green:0.196 blue:0.243 alpha:1.0] setStroke];
-    [bgPath setLineWidth:1.0];
-    [bgPath stroke];
+    NSRect cell = NSMakeRect(BSHudPadding, BSHudPadding, BSHudCellSize, BSHudCellSize);
+    _selection = [[NSView alloc] initWithFrame:cell];
+    _selection.wantsLayer = YES;
+    _selection.layer.cornerRadius = 4.0;
+    _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:0.80 green:0.10 blue:0.17 alpha:1].CGColor;
+    [self addSubview:_selection];
 
-    // 9 workspace pills (1..9), centered vertically
-    const int count = 9;
-    const CGFloat pillW = 30.0;
-    const CGFloat pillH = 28.0;
-    const CGFloat gap = 6.0;
-    const CGFloat totalW = count * pillW + (count - 1) * gap;
-    const CGFloat startX = NSMidX(card) - totalW * 0.5;
-    const CGFloat pillY = NSMidY(card) - pillH * 0.5;
+    for (int i = 0; i < BSHudCount; i++) {
+        NSTextField *label = [NSTextField labelWithString:[NSString stringWithFormat:@"%d", i + 1]];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+        label.alignment = NSTextAlignmentCenter;
+        [label sizeToFit];
+        CGFloat height = NSHeight(label.frame);
+        label.frame = NSMakeRect(NSMinX(cell) + i * BSHudStep, round(NSMidY(cell) - height / 2),
+                                 BSHudCellSize, height);
+        [self addSubview:label];
+        _digits[i] = label;
+    }
+    return self;
+}
 
-    NSFont *monoFont = [NSFont monospacedDigitSystemFontOfSize:12.5 weight:NSFontWeightSemibold];
-
-    for (int i = 1; i <= count; i++) {
-        CGFloat x = startX + (i - 1) * (pillW + gap);
-        NSRect pill = NSMakeRect(x, pillY, pillW, pillH);
-        NSBezierPath *pPath = [NSBezierPath bezierPathWithRoundedRect:pill xRadius:7.5 yRadius:7.5];
-
-        BOOL isActive = (i == self.activeWs);
-        BOOL isOccupied = ((self.occupiedMask & (1 << (i - 1))) != 0);
-
-        if (isActive) {
-            [[NSColor colorWithSRGBRed:0.925 green:0.937 blue:0.965 alpha:1.0] setFill];
-            [pPath fill];
-        } else if (isOccupied) {
-            [[NSColor colorWithSRGBRed:0.145 green:0.157 blue:0.196 alpha:1.0] setFill];
-            [pPath fill];
-            [[NSColor colorWithSRGBRed:0.235 green:0.255 blue:0.314 alpha:1.0] setStroke];
-            [pPath setLineWidth:1.0];
-            [pPath stroke];
+- (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask {
+    _selection.hidden = active < 1 || active > BSHudCount;
+    for (int i = 0; i < BSHudCount; i++) {
+        NSTextField *label = _digits[i];
+        if (i + 1 == active) {
+            [_selection setFrameOrigin:NSMakePoint(NSMinX(label.frame), BSHudPadding)];
+            label.textColor = NSColor.whiteColor;
         } else {
-            [[NSColor colorWithSRGBRed:0.098 green:0.106 blue:0.129 alpha:1.0] setFill];
-            [pPath fill];
-            [[NSColor colorWithSRGBRed:0.157 green:0.169 blue:0.204 alpha:1.0] setStroke];
-            [pPath setLineWidth:1.0];
-            [pPath stroke];
+            label.textColor = (mask & (1 << i)) ? NSColor.labelColor : NSColor.secondaryLabelColor;
         }
-
-        NSColor *fg = isActive
-            ? [NSColor colorWithSRGBRed:0.047 green:0.051 blue:0.067 alpha:1.0]
-            : (isOccupied
-                ? [NSColor colorWithSRGBRed:0.86 green:0.88 blue:0.92 alpha:1.0]
-                : [NSColor colorWithSRGBRed:0.42 green:0.45 blue:0.51 alpha:1.0]);
-
-        NSString *num = [NSString stringWithFormat:@"%d", i];
-        NSDictionary *attrs = @{
-            NSFontAttributeName: monoFont,
-            NSForegroundColorAttributeName: fg,
-        };
-        NSSize sz = [num sizeWithAttributes:attrs];
-        NSPoint pt = NSMakePoint(
-            NSMidX(pill) - sz.width * 0.5,
-            NSMidY(pill) - sz.height * 0.5
-        );
-        [num drawAtPoint:pt withAttributes:attrs];
     }
 }
 
@@ -860,8 +830,9 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
-            const CGFloat hudW = 352.0;
-            const CGFloat hudH = 54.0;
+            const CGFloat hudH = BSHudCellSize + 2 * BSHudPadding;
+            const CGFloat hudW = hudH + (BSHudCount - 1) * BSHudStep;
+            const CGFloat cornerRadius = 6.0;
 
             NSScreen *screen = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
             NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
@@ -885,8 +856,33 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                                               NSWindowCollectionBehaviorTransient |
                                               NSWindowCollectionBehaviorFullScreenAuxiliary)];
 
-                BSHudView *view = [[BSHudView alloc] initWithFrame:NSMakeRect(0, 0, hudW, hudH)];
-                [panel setContentView:view];
+                NSRect localBounds = NSMakeRect(0, 0, hudW, hudH);
+                BSHudView *view = [[BSHudView alloc] initWithFrame:localBounds];
+                view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+                NSView *rootView = nil;
+#if defined(__MAC_26_0)
+                if (@available(macOS 26.0, *)) {
+                    NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localBounds];
+                    glass.style = NSGlassEffectViewStyleRegular;
+                    glass.cornerRadius = cornerRadius;
+                    glass.contentView = view;
+                    rootView = glass;
+                }
+#endif
+                if (rootView == nil) {
+                    NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:localBounds];
+                    vev.material = NSVisualEffectMaterialHUDWindow;
+                    vev.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+                    vev.state = NSVisualEffectStateActive;
+                    vev.wantsLayer = YES;
+                    vev.layer.cornerRadius = cornerRadius;
+                    vev.layer.masksToBounds = YES;
+                    [vev addSubview:view];
+                    rootView = vev;
+                }
+
+                [panel setContentView:rootView];
 
                 g_hud_panel = panel;
                 g_hud_view = view;
@@ -894,10 +890,8 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                 [g_hud_panel setFrame:frame display:NO];
             }
 
-            g_hud_view.activeWs = active_ws;
-            g_hud_view.occupiedMask = occupied_mask;
-            g_hud_view.subtitleText = subStr;
-            [g_hud_view setNeedsDisplay:YES];
+            [g_hud_view showWorkspace:active_ws occupiedMask:occupied_mask];
+            [g_hud_panel setAccessibilityLabel:subStr];
 
             g_hud_generation++;
             uint64_t my_gen = g_hud_generation;
