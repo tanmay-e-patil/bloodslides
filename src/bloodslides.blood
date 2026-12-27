@@ -73,10 +73,6 @@ priv struct HexStyles {
     btn_danger: ui.StyleId
     ws_pill: ui.StyleId
     ws_pill_active: ui.StyleId
-    badge_ok_box: ui.StyleId
-    badge_ok_txt: ui.StyleId
-    badge_warn_box: ui.StyleId
-    badge_warn_txt: ui.StyleId
     warn_banner: ui.StyleId
     status_bar: ui.StyleId
 }
@@ -265,28 +261,6 @@ priv fn make_hex_styles(mut v: ui.View<Msg>) -> HexStyles {
             pad: ui.Insets.xy(10.0, 6.0),
             font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
             animate: true,
-        }),
-        badge_ok_box: v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(36, 29, 33, 1.0)),
-            border: .Some(border_strong),
-            border_w: 1.0,
-            corners: .Capsule,
-            pad: ui.Insets.xy(8.0, 2.5),
-        }),
-        badge_ok_txt: v.style(ui.Style {
-            color: .Some(ui.Color.srgb(235, 220, 224, 1.0)),
-            font: ui.Font { size_pt: 10.5, face: ui.FACE_MEDIUM },
-        }),
-        badge_warn_box: v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(52, 34, 18, 1.0)),
-            border: .Some(ui.Color.srgb(112, 74, 34, 1.0)),
-            border_w: 1.0,
-            corners: .Capsule,
-            pad: ui.Insets.xy(8.0, 2.5),
-        }),
-        badge_warn_txt: v.style(ui.Style {
-            color: .Some(ui.Color.srgb(245, 190, 110, 1.0)),
-            font: ui.Font { size_pt: 10.5, face: ui.FACE_MEDIUM },
         }),
         warn_banner: v.style(ui.Style {
             bg: .Some(ui.Color.srgb(34, 24, 18, 1.0)),
@@ -646,14 +620,7 @@ priv fn draw_shortcut_row(mut v: ui.View<Msg>, key: str, keys_label: str, desc: 
 
 priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     v.col("sidebar", ui.Box { w: .Fixed(208.0), h: .Fill, gap: 14.0, style: st.sidebar }) { mut v =>
-        v.row("brand_row", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-            v.text_box("brand_name", "bloodslides", .Hug, .Hug, st.brand_title)
-            if s.trusted {
-                draw_pill(mut v, "pill_ok", "Active", st.badge_ok_box, st.badge_ok_txt)
-            } else {
-                draw_pill(mut v, "pill_warn", "Locked", st.badge_warn_box, st.badge_warn_txt)
-            }
-        }
+        v.text_box("brand_name", "bloodslides", .Hug, .Hug, st.brand_title)
 
         ui.kit.divider_h(mut v, "side_div1", .Dark)
 
