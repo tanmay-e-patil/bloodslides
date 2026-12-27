@@ -673,20 +673,51 @@ pub fn compute_rebalance_ops(
     ops
 }
 
-pub fn apply_ops(ops: Vec<WindowOp>) needs { bloodslides.macos.MacWm } {
+pub fn apply_ops(ops: Vec<WindowOp>) -> bool needs { bloodslides.macos.MacWm } {
+    bloodslides.macos.MacWm.begin_frame_batch()
+    let has_frames = false
+    for i in 0..ops.len() {
+        match ops[i] {
+            WindowOp.SetFrame { id, rect } => {
+                bloodslides.macos.MacWm.stage_window_frame(id, rect.x, rect.y, rect.w, rect.h)
+                has_frames = true
+            }
+            WindowOp.Park { .. } => {}
+            WindowOp.Focus { .. } => {}
+        }
+    }
+    let animated = if has_frames {
+        bloodslides.macos.MacWm.commit_frame_batch(1) != 0
+    } else {
+        false
+    }
+    // Only the final focus op should activate its application.
+    let focus_id: u64 = 0
+    for i in 0..ops.len() {
+        match ops[i] {
+            WindowOp.Focus { id } => {
+                if focus_id != 0 {
+                    let _ = bloodslides.macos.MacWm.raise_window(focus_id)
+                }
+                focus_id = id
+            }
+            WindowOp.Park { .. } => {}
+            WindowOp.SetFrame { .. } => {}
+        }
+    }
+    if focus_id != 0 {
+        let _ = bloodslides.macos.MacWm.focus_window(focus_id)
+    }
     for i in 0..ops.len() {
         match ops[i] {
             WindowOp.Park { id } => {
                 let _ = bloodslides.macos.MacWm.park_window(id)
             }
-            WindowOp.SetFrame { id, rect } => {
-                let _ = bloodslides.macos.MacWm.set_window_frame(id, rect.x, rect.y, rect.w, rect.h)
-            }
-            WindowOp.Focus { id } => {
-                let _ = bloodslides.macos.MacWm.focus_window(id)
-            }
+            WindowOp.Focus { .. } => {}
+            WindowOp.SetFrame { .. } => {}
         }
     }
+    animated
 }
 
 priv fn layout_to_code(mode: LayoutMode) -> u64 {

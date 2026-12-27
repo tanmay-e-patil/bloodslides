@@ -16,6 +16,8 @@ void bs_get_screen_bounds(int32_t full_bleed, double *out_x, double *out_y, doub
 void bs_get_parking_point(double *out_x, double *out_y);
 
 // Window discovery snapshot
+int32_t bs_poll_window_changes(void);
+int32_t bs_raise_window(uint64_t handle);
 int32_t bs_refresh_windows(void);
 uint64_t bs_window_id(int32_t idx);
 int32_t bs_window_pid(int32_t idx);
@@ -26,6 +28,10 @@ void bs_window_frame(int32_t idx, double *x, double *y, double *w, double *h);
 
 // Window manipulation
 int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h);
+void bs_begin_frame_batch(void);
+void bs_stage_window_frame(uint64_t handle, double x, double y, double w, double h);
+int32_t bs_commit_frame_batch(int32_t animate);
+int32_t bs_poll_animation_done(void);
 int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, double *w, double *h);
 int32_t bs_focus_window(uint64_t handle);
 int32_t bs_park_window(uint64_t handle);

@@ -1,4 +1,5 @@
 #import "macos_wm.h"
+#import "anim.h"
 #import "swipe.h"
 #import <dlfcn.h>
 
@@ -7,6 +8,7 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <pthread.h>
+#import <os/log.h>
 #import <string.h>
 #import <unistd.h>
 
@@ -17,6 +19,8 @@ typedef struct {
     uint64_t handle;
     pid_t pid;
     int32_t is_focused;
+    bool newly_visible;
+    double fixed_width;
     double x;
     double y;
     double w;
@@ -222,6 +226,15 @@ static void bs_clear_pre_park(uint64_t handle) {
     (void)bs_take_pre_park(handle, &dx, &dy, &dw, &dh);
 }
 
+static int32_t bs_has_pre_park(uint64_t handle) {
+    for (int32_t i = 0; i < g_parked_count; i++) {
+        if (g_parked[i].handle == handle) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void bs_push_hotkey_event(int32_t code) {
     pthread_mutex_lock(&g_queue_lock);
     int32_t next_tail = (g_queue_tail + 1) % BS_HOTKEY_QUEUE_CAP;
@@ -392,8 +405,61 @@ static int32_t bs_contains_wid(const CGWindowID *ids, int32_t count, CGWindowID 
     return 0;
 }
 
+// AX and workspace callbacks run on the main run loop. Coalesce bursts
+// (launch, activation, first window) before entering the Blood layout engine.
+static bool g_windows_dirty;
+static double g_retry_at;
+static AXObserverRef g_front_observer;
+static pid_t g_observed_pid;
+
+static void bs_window_changed(AXObserverRef observer, AXUIElementRef element,
+                              CFStringRef notification, void *context) {
+    g_windows_dirty = true;
+    // AX can announce creation before WindowServer lists the window.
+    if (CFEqual(notification, kAXWindowCreatedNotification))
+        g_retry_at = CACurrentMediaTime() + 0.08;
+}
+
+static void bs_observe_front(pid_t pid) {
+    if (g_front_observer && pid == g_observed_pid) return;
+    if (g_front_observer) {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(g_front_observer),
+                              kCFRunLoopCommonModes);
+        CFRelease(g_front_observer);
+        g_front_observer = NULL;
+    }
+    if (pid <= 0 || pid == getpid()) return;
+    AXObserverRef observer = NULL;
+    if (AXObserverCreate(pid, bs_window_changed, &observer) != kAXErrorSuccess) return;
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    AXError result = AXObserverAddNotification(observer, app, kAXWindowCreatedNotification, NULL);
+    AXObserverAddNotification(observer, app, kAXUIElementDestroyedNotification, NULL);
+    AXObserverAddNotification(observer, app, kAXFocusedWindowChangedNotification, NULL);
+    CFRelease(app);
+    if (result == kAXErrorCannotComplete || result == kAXErrorInvalidUIElement) {
+        CFRelease(observer);
+        return;
+    }
+    g_observed_pid = pid;
+    g_front_observer = observer;
+    CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
+}
+
+int32_t bs_poll_window_changes(void) {
+    bool dirty = g_windows_dirty;
+    g_windows_dirty = false;
+    if (g_retry_at && CACurrentMediaTime() >= g_retry_at) {
+        g_retry_at = 0;
+        dirty = true;
+    }
+    return dirty;
+}
+
 int32_t bs_refresh_windows(void) {
     @autoreleasepool {
+        uint64_t previous[BS_MAX_WINDOWS];
+        int previous_count = g_window_count;
+        for (int i = 0; i < previous_count; i++) previous[i] = g_windows[i].handle;
         bs_clear_snapshot();
         if (!AXIsProcessTrusted()) {
             return 0;
@@ -408,6 +474,7 @@ int32_t bs_refresh_windows(void) {
         NSRunningApplication *front_app = [ws frontmostApplication];
         pid_t front_pid = front_app ? front_app.processIdentifier : -1;
 
+        bs_observe_front(front_pid);
         uint64_t focused_handle = 0;
         if (front_pid > 0 && front_pid != self_pid) {
             AXUIElementRef front_ax = AXUIElementCreateApplication(front_pid);
@@ -444,36 +511,6 @@ int32_t bs_refresh_windows(void) {
                 AXUIElementRef win = (AXUIElementRef)CFArrayGetValueAtIndex(win_array, i);
                 if (win == NULL) continue;
 
-                // Skip minimized windows
-                CFTypeRef min_ref = NULL;
-                if (AXUIElementCopyAttributeValue(win, kAXMinimizedAttribute, &min_ref) == kAXErrorSuccess && min_ref != NULL) {
-                    Boolean is_min = (min_ref == kCFBooleanTrue);
-                    CFRelease(min_ref);
-                    if (is_min) continue;
-                }
-
-                // Require AXWindow role (skips Finder Desktop AXScrollArea and non-window elements)
-                CFTypeRef role_ref = NULL;
-                int is_window_role = 0;
-                if (AXUIElementCopyAttributeValue(win, kAXRoleAttribute, &role_ref) == kAXErrorSuccess && role_ref != NULL) {
-                    if (CFGetTypeID(role_ref) == CFStringGetTypeID()) {
-                        is_window_role = (CFStringCompare((CFStringRef)role_ref, kAXWindowRole, 0) == kCFCompareEqualTo);
-                    }
-                    CFRelease(role_ref);
-                }
-                if (!is_window_role) continue;
-
-                // Filter to standard windows (skip sheets, popovers, system dialogs, and elements without a subrole)
-                CFTypeRef subrole_ref = NULL;
-                int is_standard = 0;
-                if (AXUIElementCopyAttributeValue(win, kAXSubroleAttribute, &subrole_ref) == kAXErrorSuccess && subrole_ref != NULL) {
-                    if (CFGetTypeID(subrole_ref) == CFStringGetTypeID()) {
-                        is_standard = (CFStringCompare((CFStringRef)subrole_ref, kAXStandardWindowSubrole, 0) == kCFCompareEqualTo);
-                    }
-                    CFRelease(subrole_ref);
-                }
-                if (!is_standard) continue;
-
                 // Skip phantom, off-screen, or non-normal-layer windows (e.g. Finder desktop/hidden helper windows)
                 if (_AXUIElementGetWindow != NULL) {
                     CGWindowID wid = 0;
@@ -485,8 +522,38 @@ int32_t bs_refresh_windows(void) {
                     }
                 }
 
+                // Read each window in one IPC round trip. Some accessibility
+                // providers only implement individual attribute requests.
+                NSArray *keys = @[(__bridge NSString *)kAXMinimizedAttribute,
+                                  (__bridge NSString *)kAXRoleAttribute,
+                                  (__bridge NSString *)kAXSubroleAttribute,
+                                  (__bridge NSString *)kAXPositionAttribute,
+                                  (__bridge NSString *)kAXSizeAttribute,
+                                  (__bridge NSString *)kAXTitleAttribute];
+                CFArrayRef values = NULL;
+                AXError read = AXUIElementCopyMultipleAttributeValues(win, (__bridge CFArrayRef)keys, 0, &values);
+                NSArray *attrs = CFBridgingRelease(values);
                 double wx = 0, wy = 0, ww = 0, wh = 0;
-                bs_get_window_rect(win, &wx, &wy, &ww, &wh);
+                NSString *title = nil;
+                if (read != kAXErrorSuccess || attrs.count != keys.count) {
+                    NSMutableArray *fallback = [NSMutableArray array];
+                    for (NSString *key in keys) {
+                        CFTypeRef value = NULL;
+                        AXUIElementCopyAttributeValue(win, (__bridge CFStringRef)key, &value);
+                        [fallback addObject:CFBridgingRelease(value) ?: NSNull.null];
+                    }
+                    attrs = fallback;
+                }
+                if ([attrs[0] isEqual:@YES] || ![attrs[1] isEqual:(__bridge NSString *)kAXWindowRole] ||
+                    ![attrs[2] isEqual:(__bridge NSString *)kAXStandardWindowSubrole]) continue;
+                CGPoint pt = CGPointZero;
+                CGSize sz = CGSizeZero;
+                if (CFGetTypeID((__bridge CFTypeRef)attrs[3]) != AXValueGetTypeID() ||
+                    CFGetTypeID((__bridge CFTypeRef)attrs[4]) != AXValueGetTypeID() ||
+                    !AXValueGetValue((__bridge AXValueRef)attrs[3], kAXValueCGPointType, &pt) ||
+                    !AXValueGetValue((__bridge AXValueRef)attrs[4], kAXValueCGSizeType, &sz)) continue;
+                wx = pt.x; wy = pt.y; ww = sz.width; wh = sz.height;
+                if ([attrs[5] isKindOfClass:NSString.class]) title = attrs[5];
                 if (ww < 50.0 || wh < 50.0) continue;
 
                 uint64_t handle = bs_get_handle_for_window(pid, win, (int32_t)i);
@@ -494,6 +561,14 @@ int32_t bs_refresh_windows(void) {
                 BSWindowEntry *entry = &g_windows[g_window_count];
                 memset(entry, 0, sizeof(*entry));
                 entry->handle = handle;
+                if ([app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"]) entry->fixed_width = ww;
+                entry->newly_visible = true;
+                for (int j = 0; j < previous_count; j++) {
+                    if (previous[j] == handle) {
+                        entry->newly_visible = false;
+                        break;
+                    }
+                }
                 entry->pid = pid;
                 entry->is_focused = (focused_handle != 0 && handle == focused_handle) ? 1 : 0;
                 entry->x = wx;
@@ -502,13 +577,7 @@ int32_t bs_refresh_windows(void) {
                 entry->h = wh;
                 bs_copy_cstr(entry->app_name, sizeof(entry->app_name), app.localizedName ?: @"App");
 
-                CFTypeRef title_ref = NULL;
-                if (AXUIElementCopyAttributeValue(win, kAXTitleAttribute, &title_ref) == kAXErrorSuccess && title_ref != NULL) {
-                    if (CFGetTypeID(title_ref) == CFStringGetTypeID()) {
-                        bs_copy_cstr(entry->title, sizeof(entry->title), (__bridge NSString *)title_ref);
-                    }
-                    CFRelease(title_ref);
-                }
+                if (title) bs_copy_cstr(entry->title, sizeof(entry->title), title);
                 if (entry->title[0] == '\0') {
                     strlcpy(entry->title, entry->app_name, sizeof(entry->title));
                 }
@@ -597,7 +666,113 @@ static void bs_restore_enhanced_ui(AXUIElementRef app_ax, Boolean was_enabled) {
     CFRelease(app_ax);
 }
 
+
+static const double BS_ANIM_EPS = 1.5;
+
+typedef struct {
+    uint64_t handle;
+    BSRect target;
+} BSStagedFrame;
+
+typedef struct {
+    uint64_t handle;
+    pid_t pid;
+    AXUIElementRef ax_win;
+    BSRect start;
+    BSRect current;
+    BSRect target;
+    int32_t active;
+    bool place_once;
+} BSAnimItem;
+
+typedef struct {
+    pid_t pid;
+    AXUIElementRef app_ax;
+    Boolean was_enhanced;
+} BSAnimAppEnhanced;
+
+static BSStagedFrame g_staged_frames[BS_MAX_WINDOWS];
+static int32_t g_staged_count = 0;
+
+static pthread_mutex_t g_anim_lock = PTHREAD_MUTEX_INITIALIZER;
+static dispatch_queue_t g_anim_queue = nil;
+static BSAnimItem g_anim_items[BS_MAX_WINDOWS];
+static int32_t g_anim_count = 0;
+static BSAnimAppEnhanced g_anim_apps[BS_MAX_WINDOWS];
+static int32_t g_anim_app_count = 0;
+static uint64_t g_anim_generation = 0;
+static int32_t g_anim_done_pending = 0;
+
+static void bs_ensure_anim_queue(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+            DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+        g_anim_queue = dispatch_queue_create("com.bloodslides.frame-anim", attr);
+    });
+}
+
+// Only called on g_anim_queue.
+static void bs_anim_restore_apps_on_queue(void) {
+    for (int32_t i = 0; i < g_anim_app_count; i++) {
+        bs_restore_enhanced_ui(g_anim_apps[i].app_ax, g_anim_apps[i].was_enhanced);
+        g_anim_apps[i].app_ax = NULL;
+    }
+    g_anim_app_count = 0;
+}
+
+static void bs_deactivate_anim_handle(uint64_t handle) {
+    pthread_mutex_lock(&g_anim_lock);
+    for (int32_t i = 0; i < g_anim_count; i++) {
+        if (g_anim_items[i].handle == handle) {
+            g_anim_items[i].active = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_anim_lock);
+}
+
+static void bs_stop_animations_sync(void) {
+    pthread_mutex_lock(&g_anim_lock);
+    g_anim_generation++;
+    for (int32_t i = 0; i < g_anim_count; i++) {
+        if (g_anim_items[i].ax_win != NULL) {
+            CFRelease(g_anim_items[i].ax_win);
+            g_anim_items[i].ax_win = NULL;
+        }
+    }
+    g_anim_count = 0;
+    g_anim_done_pending = 0;
+    pthread_mutex_unlock(&g_anim_lock);
+
+    if (g_anim_queue != nil) {
+        dispatch_sync(g_anim_queue, ^{
+            bs_anim_restore_apps_on_queue();
+        });
+    }
+}
+
+static void bs_apply_ax_frame_step(AXUIElementRef ax_win, BSRect prev, BSRect next, bool final_step) {
+    if (ax_win == NULL) return;
+    CGPoint pt = CGPointMake(next.x, next.y);
+    CGSize sz = CGSizeMake(next.w, next.h);
+    AXValueRef pos_val = AXValueCreate(kAXValueCGPointType, &pt);
+    AXValueRef size_val = AXValueCreate(kAXValueCGSizeType, &sz);
+
+    bool move = final_step || fabs(next.x - prev.x) > 0.5 || fabs(next.y - prev.y) > 0.5;
+    bool resize = final_step || fabs(next.w - prev.w) > 0.5 || fabs(next.h - prev.h) > 0.5;
+    BSAxOrder order = bs_ax_frame_order(prev, next);
+    if (resize && order != BS_AX_ORDER_POS_THEN_SIZE)
+        AXUIElementSetAttributeValue(ax_win, kAXSizeAttribute, size_val);
+    if (move) AXUIElementSetAttributeValue(ax_win, kAXPositionAttribute, pos_val);
+    if (resize && order != BS_AX_ORDER_SIZE_THEN_POS)
+        AXUIElementSetAttributeValue(ax_win, kAXSizeAttribute, size_val);
+
+    if (pos_val) CFRelease(pos_val);
+    if (size_val) CFRelease(size_val);
+}
+
 int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, double h) {
+    bs_deactivate_anim_handle(handle);
     BSWindowEntry *entry = bs_find_entry(handle);
     if (entry == NULL || entry->ax_win == NULL) return 0;
 
@@ -629,6 +804,254 @@ int32_t bs_set_window_frame(uint64_t handle, double x, double y, double w, doubl
     return (e1 == kAXErrorSuccess || e2 == kAXErrorSuccess) ? 1 : 0;
 }
 
+void bs_begin_frame_batch(void) {
+    g_staged_count = 0;
+}
+
+void bs_stage_window_frame(uint64_t handle, double x, double y, double w, double h) {
+    for (int32_t i = 0; i < g_staged_count; i++) {
+        if (g_staged_frames[i].handle == handle) {
+            g_staged_frames[i].target = (BSRect){x, y, w, h};
+            return;
+        }
+    }
+    if (g_staged_count < BS_MAX_WINDOWS) {
+        g_staged_frames[g_staged_count].handle = handle;
+        g_staged_frames[g_staged_count].target = (BSRect){x, y, w, h};
+        g_staged_count++;
+    }
+}
+
+int32_t bs_poll_animation_done(void) {
+    int32_t done = 0;
+    pthread_mutex_lock(&g_anim_lock);
+    if (g_anim_done_pending) {
+        done = 1;
+        g_anim_done_pending = 0;
+    }
+    pthread_mutex_unlock(&g_anim_lock);
+    return done;
+}
+
+// Each window advances on its own clock against a common start time.
+// Neither a busy AppKit main loop nor a sibling blocked in AX can hold
+// the next frame hostage. Skip missed deadlines instead of queueing writes.
+static void bs_run_window(uint64_t generation, int index, double start, double interval) {
+    double progress = 0, worst = 0;
+    int writes = 0;
+    pid_t pid = 0;
+    for (;;) {
+        double now = CACurrentMediaTime();
+        double deadline = start + (floor((now - start) / interval) + 1) * interval;
+        if (deadline > now) usleep((useconds_t)((deadline - now) * 1e6));
+        now = CACurrentMediaTime();
+        progress = bs_anim_progress(now - start, progress, BS_ANIM_DURATION);
+        bool done = progress >= 1;
+        pthread_mutex_lock(&g_anim_lock);
+        BSAnimItem *item = &g_anim_items[index];
+        if (generation != g_anim_generation || !item->active) {
+            pthread_mutex_unlock(&g_anim_lock);
+            return;
+        }
+        if (item->place_once) {
+            done = true;
+            progress = 1;
+        }
+        pid = item->pid;
+        BSRect prev = item->current;
+        BSRect next = bs_lerp_rect(item->start, item->target, progress);
+        item->current = next;
+        AXUIElementRef win = item->ax_win;
+        CFRetain(win);
+        pthread_mutex_unlock(&g_anim_lock);
+
+        if (done || !bs_rect_approx_equal(prev, next, 0)) {
+            bs_apply_ax_frame_step(win, prev, next, done);
+            worst = fmax(worst, CACurrentMediaTime() - now);
+            writes++;
+        }
+        CFRelease(win);
+        if (done) break;
+    }
+    os_log_info(OS_LOG_DEFAULT, "Bloodslides pid=%d frames=%d elapsed=%.1f ms slowest AX=%.1f ms",
+                pid, writes, (CACurrentMediaTime() - start) * 1000, worst * 1000);
+}
+
+// System Settings has a fixed column width. Reserve its measured width
+// before the first frame, so the other column doesn't reverse direction.
+static void bs_fit_settings_column(void) {
+    BSStagedFrame *left = &g_staged_frames[0], *right = &g_staged_frames[1];
+    if (left->target.x > right->target.x) {
+        BSStagedFrame *tmp = left; left = right; right = tmp;
+    }
+    BSWindowEntry *a = bs_find_entry(left->handle), *b = bs_find_entry(right->handle);
+    if (!a || !b) return;
+    bs_fit_columns(&left->target, &right->target, a->fixed_width, b->fixed_width);
+}
+
+int32_t bs_commit_frame_batch(int32_t animate) {
+    @autoreleasepool {
+        int32_t count = g_staged_count;
+        g_staged_count = 0;
+        if (count <= 0) return 0;
+
+        if (count == 2) bs_fit_settings_column();
+        bool allow_anim = (animate != 0) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        double px = 0.0, py = 0.0;
+        bs_get_parking_point(&px, &py);
+
+        // Freeze the old pass before sampling any windows. Otherwise a slow
+        // AX read can let earlier windows run ahead of their new start frame.
+        pthread_mutex_lock(&g_anim_lock);
+        uint64_t my_gen = ++g_anim_generation;
+        pthread_mutex_unlock(&g_anim_lock);
+
+        BSAnimItem next_items[BS_MAX_WINDOWS];
+        int32_t next_count = 0;
+
+        for (int32_t i = 0; i < count; i++) {
+            uint64_t handle = g_staged_frames[i].handle;
+            BSRect target = g_staged_frames[i].target;
+            BSWindowEntry *entry = bs_find_entry(handle);
+            if (entry == NULL || entry->ax_win == NULL) continue;
+
+            // Place a new window once on its own worker. Launch-time AX
+            // delays must not postpone the existing window's first frame.
+            bool place_once = entry->newly_visible;
+            entry->newly_visible = false;
+            // Retarget seamlessly from the current interpolated frame if already animating.
+            bool found_running = false;
+            BSRect cur = {entry->x, entry->y, entry->w, entry->h};
+            pthread_mutex_lock(&g_anim_lock);
+            for (int32_t j = 0; j < g_anim_count; j++) {
+                if (g_anim_items[j].handle == handle && g_anim_items[j].active) {
+                    cur = g_anim_items[j].current;
+                    found_running = true;
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&g_anim_lock);
+
+            if (!found_running && !place_once) {
+                double cx = entry->x, cy = entry->y, cw = entry->w, ch = entry->h;
+                bs_get_window_rect(entry->ax_win, &cx, &cy, &cw, &ch);
+                cur = (BSRect){cx, cy, cw > 0.0 ? cw : entry->w, ch > 0.0 ? ch : entry->h};
+            }
+
+            // Parked windows snap immediately instead of sliding in from the parking corner.
+            bool is_parked = bs_has_pre_park(handle) != 0 || bs_is_near_parking(cur, px, py);
+            if (!allow_anim || is_parked || cur.w < 50.0 || cur.h < 50.0) {
+                bs_set_window_frame(handle, target.x, target.y, target.w, target.h);
+                continue;
+            }
+
+            if (bs_rect_approx_equal(cur, target, BS_ANIM_EPS)) {
+                bs_deactivate_anim_handle(handle);
+                entry->x = cur.x;
+                entry->y = cur.y;
+                entry->w = cur.w;
+                entry->h = cur.h;
+                bs_clear_pre_park(handle);
+                continue;
+            }
+
+            CFRetain(entry->ax_win);
+            next_items[next_count].handle = handle;
+            next_items[next_count].pid = entry->pid;
+            next_items[next_count].ax_win = entry->ax_win;
+            next_items[next_count].start = cur;
+            next_items[next_count].current = cur;
+            next_items[next_count].target = target;
+            next_items[next_count].active = 1;
+            next_items[next_count].place_once = place_once;
+            next_count++;
+
+            entry->x = target.x;
+            entry->y = target.y;
+            entry->w = target.w;
+            entry->h = target.h;
+            bs_clear_pre_park(handle);
+        }
+
+        double interval = 1.0 / MAX(60, NSScreen.screens.firstObject.maximumFramesPerSecond);
+        bs_ensure_anim_queue();
+
+        pthread_mutex_lock(&g_anim_lock);
+        for (int32_t i = 0; i < g_anim_count; i++) {
+            if (g_anim_items[i].ax_win != NULL) {
+                CFRelease(g_anim_items[i].ax_win);
+                g_anim_items[i].ax_win = NULL;
+            }
+        }
+        g_anim_count = next_count;
+        for (int32_t i = 0; i < next_count; i++) {
+            g_anim_items[i] = next_items[i];
+        }
+
+        g_anim_done_pending = 0;
+        pthread_mutex_unlock(&g_anim_lock);
+
+        if (next_count == 0) {
+            dispatch_async(g_anim_queue, ^{
+                bs_anim_restore_apps_on_queue();
+            });
+            return 0;
+        }
+
+        dispatch_async(g_anim_queue, ^{
+            bs_anim_restore_apps_on_queue();
+
+            pid_t pids[BS_MAX_WINDOWS];
+            int32_t pid_count = 0;
+            pthread_mutex_lock(&g_anim_lock);
+            if (g_anim_generation != my_gen || g_anim_count == 0) {
+                pthread_mutex_unlock(&g_anim_lock);
+                return;
+            }
+            for (int32_t i = 0; i < g_anim_count; i++) {
+                pid_t p = g_anim_items[i].pid;
+                bool seen = false;
+                for (int32_t j = 0; j < pid_count; j++) {
+                    if (pids[j] == p) { seen = true; break; }
+                }
+                if (!seen && pid_count < BS_MAX_WINDOWS) {
+                    pids[pid_count++] = p;
+                }
+            }
+            pthread_mutex_unlock(&g_anim_lock);
+
+            for (int32_t i = 0; i < pid_count; i++) {
+                AXUIElementRef app_ax = NULL;
+                Boolean was_enh = bs_disable_enhanced_ui(pids[i], &app_ax);
+                if (app_ax != NULL && g_anim_app_count < BS_MAX_WINDOWS) {
+                    g_anim_apps[g_anim_app_count].pid = pids[i];
+                    g_anim_apps[g_anim_app_count].app_ax = app_ax;
+                    g_anim_apps[g_anim_app_count].was_enhanced = was_enh;
+                    g_anim_app_count++;
+                }
+            }
+
+            double start = CACurrentMediaTime();
+            dispatch_apply(next_count, DISPATCH_APPLY_AUTO, ^(size_t index) {
+                bs_run_window(my_gen, (int)index, start, interval);
+            });
+            bs_anim_restore_apps_on_queue();
+            pthread_mutex_lock(&g_anim_lock);
+            if (my_gen == g_anim_generation) {
+                for (int i = 0; i < g_anim_count; i++) {
+                    CFRelease(g_anim_items[i].ax_win);
+                    g_anim_items[i].ax_win = NULL;
+                }
+                g_anim_count = 0;
+                g_anim_done_pending = 1;
+            }
+            pthread_mutex_unlock(&g_anim_lock);
+        });
+
+        return 1;
+    }
+}
+
 int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, double *w, double *h) {
     BSWindowEntry *entry = bs_find_entry(handle);
     if (entry == NULL) {
@@ -638,11 +1061,25 @@ int32_t bs_get_window_frame_by_handle(uint64_t handle, double *x, double *y, dou
         if (h) *h = 0.0;
         return 0;
     }
+    if (entry->ax_win != NULL) {
+        double ax = entry->x, ay = entry->y, aw = entry->w, ah = entry->h;
+        bs_get_window_rect(entry->ax_win, &ax, &ay, &aw, &ah);
+        entry->x = ax;
+        entry->y = ay;
+        if (aw > 0.0) entry->w = aw;
+        if (ah > 0.0) entry->h = ah;
+    }
     if (x) *x = entry->x;
     if (y) *y = entry->y;
     if (w) *w = entry->w;
     if (h) *h = entry->h;
     return 1;
+}
+
+int32_t bs_raise_window(uint64_t handle) {
+    BSWindowEntry *entry = bs_find_entry(handle);
+    return entry && entry->ax_win &&
+        AXUIElementPerformAction(entry->ax_win, kAXRaiseAction) == kAXErrorSuccess;
 }
 
 int32_t bs_focus_window(uint64_t handle) {
@@ -675,11 +1112,14 @@ int32_t bs_focus_window(uint64_t handle) {
 }
 
 int32_t bs_park_window(uint64_t handle) {
+    bs_deactivate_anim_handle(handle);
     BSWindowEntry *entry = bs_find_entry(handle);
     if (entry == NULL || entry->ax_win == NULL) return 0;
 
     double px = 0.0, py = 0.0;
     bs_get_parking_point(&px, &py);
+    // Already parked windows don't need another round trip during a split.
+    if (bs_has_pre_park(handle) && entry->x >= px - 2.0 && entry->y >= py - 2.0) return 1;
     // Only record pre-park position if window isn't already sitting in the parking corner
     if (entry->x < px - 40.0 || entry->y < py - 40.0) {
         bs_record_pre_park(handle, entry->x, entry->y, entry->w, entry->h);
@@ -702,6 +1142,7 @@ int32_t bs_park_window(uint64_t handle) {
 
 void bs_restore_all_parked(void) {
     @autoreleasepool {
+        bs_stop_animations_sync();
         if (!AXIsProcessTrusted()) return;
         bs_refresh_windows();
 
@@ -870,6 +1311,20 @@ int32_t bs_register_hotkeys(void) {
     if (!g_exit_hooks_installed) {
         g_exit_hooks_installed = 1;
         atexit(bs_restore_all_parked);
+        NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+        for (NSString *name in @[NSWorkspaceDidLaunchApplicationNotification,
+                                 NSWorkspaceDidActivateApplicationNotification,
+                                 NSWorkspaceDidTerminateApplicationNotification,
+                                 NSWorkspaceDidUnhideApplicationNotification]) {
+            [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                            usingBlock:^(NSNotification *note) {
+                NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+                if (app.processIdentifier == getpid() ||
+                    app.activationPolicy != NSApplicationActivationPolicyRegular) return;
+                g_windows_dirty = true;
+                g_retry_at = CACurrentMediaTime() + 0.08;
+            }];
+        }
         [[NSNotificationCenter defaultCenter]
             addObserverForName:NSApplicationWillTerminateNotification
                         object:nil
@@ -894,7 +1349,9 @@ int32_t bs_poll_hotkey(void) {
 }
 
 void bs_unregister_hotkeys(void) {
+    bs_stop_animations_sync();
     bs_stop_swipes();
+    bs_observe_front(0);
     bs_restore_all_parked();
     for (int32_t i = 0; i < g_hotkey_ref_count; i++) {
         if (g_hotkey_refs[i] != NULL) {
