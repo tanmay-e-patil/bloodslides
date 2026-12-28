@@ -2191,7 +2191,7 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
             NSScreen *screen = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
             NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
             CGFloat x = NSMidX(vis) - hudW * 0.5;
-            CGFloat y = vis.origin.y + 56.0;
+            CGFloat y = NSMaxY(vis) - hudH - 20.0;
             NSRect frame = NSMakeRect(x, y, hudW, hudH);
 
             if (g_hud_panel == nil) {
