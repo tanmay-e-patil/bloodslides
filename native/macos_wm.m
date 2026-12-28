@@ -7,6 +7,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
+#import <IOKit/IOKitLib.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <pthread.h>
@@ -1954,8 +1955,15 @@ typedef int (*BSFrameCallback)(void *, BSContact *, int, double, int);
 static CFArrayRef g_devices;
 static BSSwipe *g_swipes;
 static pthread_mutex_t g_swipe_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_swipe_ctrl_lock = PTHREAD_MUTEX_INITIALIZER;
 static void (*bs_unregister_frame)(void *, BSFrameCallback);
 static void (*bs_stop_device)(void *);
+static int32_t g_swipes_enabled = 0;
+static uint64_t g_swipe_gen = 0;
+static int32_t g_swipe_observers_installed = 0;
+static IONotificationPortRef g_mt_notify_port = NULL;
+static io_iterator_t g_mt_matched_iter = IO_OBJECT_NULL;
+static io_iterator_t g_mt_terminated_iter = IO_OBJECT_NULL;
 
 static int bs_contact_frame(void *device, BSContact *contacts, int count, double now, int frame) {
     (void)frame;
@@ -1973,37 +1981,7 @@ static int bs_contact_frame(void *device, BSContact *contacts, int count, double
     return 0;
 }
 
-static void bs_start_swipes(void) {
-    static void *lib;
-    if (!lib) lib = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY | RTLD_LOCAL);
-    if (!lib) return;
-    CFArrayRef (*list)(void) = dlsym(lib, "MTDeviceCreateList");
-    void (*register_frame)(void *, BSFrameCallback) = dlsym(lib, "MTRegisterContactFrameCallback");
-    void (*start)(void *, int) = dlsym(lib, "MTDeviceStart");
-    bs_unregister_frame = dlsym(lib, "MTUnregisterContactFrameCallback");
-    bs_stop_device = dlsym(lib, "MTDeviceStop");
-    if (!list || !register_frame || !start || !bs_unregister_frame || !bs_stop_device) return;
-
-    CFArrayRef devices = list();
-    if (!devices) return;
-    CFIndex count = CFArrayGetCount(devices);
-    BSSwipe *states = calloc(count, sizeof(BSSwipe));
-    if (!states) {
-        CFRelease(devices);
-        return;
-    }
-    pthread_mutex_lock(&g_swipe_lock);
-    g_devices = devices;
-    g_swipes = states;
-    pthread_mutex_unlock(&g_swipe_lock);
-    for (CFIndex i = 0; i < count; i++) {
-        void *device = (void *)CFArrayGetValueAtIndex(devices, i);
-        register_frame(device, bs_contact_frame);
-        start(device, 0);
-    }
-}
-
-static void bs_stop_swipes(void) {
+static void bs_stop_swipes_locked(void) {
     pthread_mutex_lock(&g_swipe_lock);
     CFArrayRef devices = g_devices;
     g_devices = NULL;
@@ -2019,7 +1997,140 @@ static void bs_stop_swipes(void) {
     CFRelease(devices);
 }
 
-static int32_t g_swipes_enabled = 0;
+static CFIndex bs_start_swipes_locked(void) {
+    bs_stop_swipes_locked();
+
+    static void *lib;
+    if (!lib) lib = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib) return 0;
+    CFArrayRef (*list)(void) = dlsym(lib, "MTDeviceCreateList");
+    void (*register_frame)(void *, BSFrameCallback) = dlsym(lib, "MTRegisterContactFrameCallback");
+    void (*start)(void *, int) = dlsym(lib, "MTDeviceStart");
+    bs_unregister_frame = dlsym(lib, "MTUnregisterContactFrameCallback");
+    bs_stop_device = dlsym(lib, "MTDeviceStop");
+    if (!list || !register_frame || !start || !bs_unregister_frame || !bs_stop_device) return 0;
+
+    CFArrayRef devices = list();
+    if (!devices) return 0;
+    CFIndex count = CFArrayGetCount(devices);
+    if (count <= 0) {
+        CFRelease(devices);
+        return 0;
+    }
+    BSSwipe *states = calloc((size_t)count, sizeof(BSSwipe));
+    if (!states) {
+        CFRelease(devices);
+        return 0;
+    }
+    pthread_mutex_lock(&g_swipe_lock);
+    g_devices = devices;
+    g_swipes = states;
+    pthread_mutex_unlock(&g_swipe_lock);
+    for (CFIndex i = 0; i < count; i++) {
+        void *device = (void *)CFArrayGetValueAtIndex(devices, i);
+        register_frame(device, bs_contact_frame);
+        start(device, 0);
+    }
+    return count;
+}
+
+static void bs_schedule_swipe_restart(double delay_sec, bool allow_retry) {
+    pthread_mutex_lock(&g_swipe_ctrl_lock);
+    if (!g_swipes_enabled) {
+        pthread_mutex_unlock(&g_swipe_ctrl_lock);
+        return;
+    }
+    uint64_t gen = ++g_swipe_gen;
+    pthread_mutex_unlock(&g_swipe_ctrl_lock);
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay_sec * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        pthread_mutex_lock(&g_swipe_ctrl_lock);
+        if (gen != g_swipe_gen || !g_swipes_enabled) {
+            pthread_mutex_unlock(&g_swipe_ctrl_lock);
+            return;
+        }
+        CFIndex count = bs_start_swipes_locked();
+        pthread_mutex_unlock(&g_swipe_ctrl_lock);
+        if (count == 0 && allow_retry) {
+            bs_schedule_swipe_restart(1.5, false);
+        }
+    });
+}
+
+static void bs_drain_io_iterator(io_iterator_t iterator) {
+    io_service_t service;
+    while ((service = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+        IOObjectRelease(service);
+    }
+}
+
+static void bs_mt_device_changed(void *refcon, io_iterator_t iterator) {
+    (void)refcon;
+    bs_drain_io_iterator(iterator);
+    bs_schedule_swipe_restart(0.5, true);
+}
+
+static void bs_install_swipe_observers_locked(void) {
+    if (g_swipe_observers_installed) return;
+    g_swipe_observers_installed = 1;
+
+    NSNotificationCenter *wsCenter = NSWorkspace.sharedWorkspace.notificationCenter;
+    [wsCenter addObserverForName:NSWorkspaceWillSleepNotification
+                          object:nil
+                           queue:NSOperationQueue.mainQueue
+                      usingBlock:^(NSNotification *note) {
+        (void)note;
+        pthread_mutex_lock(&g_swipe_ctrl_lock);
+        g_swipe_gen++;
+        bs_stop_swipes_locked();
+        pthread_mutex_unlock(&g_swipe_ctrl_lock);
+    }];
+
+    for (NSString *name in @[NSWorkspaceDidWakeNotification,
+                             NSWorkspaceScreensDidWakeNotification,
+                             NSWorkspaceSessionDidBecomeActiveNotification]) {
+        [wsCenter addObserverForName:name
+                              object:nil
+                               queue:NSOperationQueue.mainQueue
+                          usingBlock:^(NSNotification *note) {
+            (void)note;
+            bs_schedule_swipe_restart(0.5, true);
+        }];
+    }
+
+    [NSDistributedNotificationCenter.defaultCenter
+        addObserverForName:@"com.apple.screenIsUnlocked"
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+        (void)note;
+        bs_schedule_swipe_restart(0.5, true);
+    }];
+
+    g_mt_notify_port = IONotificationPortCreate(kIOMainPortDefault);
+    if (g_mt_notify_port) {
+        IONotificationPortSetDispatchQueue(g_mt_notify_port, dispatch_get_main_queue());
+        if (IOServiceAddMatchingNotification(
+                g_mt_notify_port,
+                kIOMatchedNotification,
+                IOServiceMatching("AppleMultitouchDevice"),
+                bs_mt_device_changed,
+                NULL,
+                &g_mt_matched_iter) == KERN_SUCCESS) {
+            bs_drain_io_iterator(g_mt_matched_iter);
+        }
+        if (IOServiceAddMatchingNotification(
+                g_mt_notify_port,
+                kIOTerminatedNotification,
+                IOServiceMatching("AppleMultitouchDevice"),
+                bs_mt_device_changed,
+                NULL,
+                &g_mt_terminated_iter) == KERN_SUCCESS) {
+            bs_drain_io_iterator(g_mt_terminated_iter);
+        }
+    }
+}
 
 void bs_clear_hotkeys(void) {
     pthread_mutex_lock(&g_shortcut_lock);
@@ -2053,13 +2164,24 @@ void bs_set_slide_modifier_mask(uint32_t mod_mask) {
 
 void bs_set_trackpad_swipe_enabled(int32_t enabled) {
     int32_t want = enabled ? 1 : 0;
-    if (want == g_swipes_enabled) return;
-    if (want) {
-        bs_start_swipes();
-    } else {
-        bs_stop_swipes();
+    pthread_mutex_lock(&g_swipe_ctrl_lock);
+    if (want == g_swipes_enabled) {
+        pthread_mutex_unlock(&g_swipe_ctrl_lock);
+        return;
     }
     g_swipes_enabled = want;
+    g_swipe_gen++;
+    CFIndex count = 0;
+    if (want) {
+        bs_install_swipe_observers_locked();
+        count = bs_start_swipes_locked();
+    } else {
+        bs_stop_swipes_locked();
+    }
+    pthread_mutex_unlock(&g_swipe_ctrl_lock);
+    if (want && count == 0) {
+        bs_schedule_swipe_restart(1.0, false);
+    }
 }
 
 static int32_t bs_read_pref_int(CFStringRef domain, CFStringRef key) {
