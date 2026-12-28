@@ -7,6 +7,8 @@
 static AVAudioEngine *bs_audio_engine;
 static AVAudioPlayerNode *bs_audio_player;
 static AVAudioPCMBuffer *bs_slide_buffer;
+static AVAudioPCMBuffer *bs_tray_buffer;
+typedef NS_ENUM(NSInteger, BSSound) { BSPrewarm, BSSlide, BSTray };
 static atomic_uint_fast64_t bs_audio_generation;
 static atomic_bool g_slide_muted;
 static uint64_t bs_idle_generation;
@@ -19,6 +21,31 @@ static dispatch_queue_t bs_audio_queue(void) {
         queue = dispatch_queue_create("com.bloodslides.audio", DISPATCH_QUEUE_SERIAL);
     });
     return queue;
+}
+
+// Overlap progressively softer copies as the wobble moves out across the tray.
+static AVAudioPCMBuffer *bs_make_tray_sound(AVAudioPCMBuffer *slide) {
+    const struct { double delay; float gain; } taps[] = {
+        {0, 0.85f}, {0.054, 0.65f}, {0.132, 0.46f}, {0.213, 0.30f}
+    };
+    const size_t count = sizeof(taps) / sizeof(taps[0]);
+    double rate = slide.format.sampleRate;
+    AVAudioFrameCount frames = slide.frameLength + lround(taps[count - 1].delay * rate);
+    AVAudioPCMBuffer *tray = [[AVAudioPCMBuffer alloc] initWithPCMFormat:slide.format frameCapacity:frames];
+    if (!tray || !slide.floatChannelData) return slide;
+    tray.frameLength = frames;
+    for (AVAudioChannelCount ch = 0; ch < slide.format.channelCount; ch++) {
+        float *out = tray.floatChannelData[ch];
+        const float *in = slide.floatChannelData[ch];
+        memset(out, 0, frames * sizeof(float));
+        for (size_t t = 0; t < count; t++) {
+            AVAudioFrameCount offset = lround(taps[t].delay * rate);
+            for (AVAudioFrameCount i = 0; i < slide.frameLength; i++) {
+                out[offset + i] += in[i] * taps[t].gain;
+            }
+        }
+    }
+    return tray;
 }
 
 static BOOL bs_load_slide_audio(void) {
@@ -35,6 +62,7 @@ static BOOL bs_load_slide_audio(void) {
                                                            frameCapacity:(AVAudioFrameCount)file.length];
     if (![file readIntoBuffer:buffer error:NULL]) return NO;
 
+    bs_tray_buffer = bs_make_tray_sound(buffer);
     bs_slide_buffer = buffer;
     bs_audio_engine = [AVAudioEngine new];
     bs_audio_player = [AVAudioPlayerNode new];
@@ -69,7 +97,7 @@ static void bs_stop_slide_audio(void) {
     });
 }
 
-static void bs_request_slide_audio(BOOL play) {
+static void bs_request_slide_audio(BSSound sound) {
     uint64_t token = atomic_load(&bs_audio_generation);
     if (atomic_load(&g_slide_muted)) return;
     dispatch_async(bs_audio_queue(), ^{
@@ -85,9 +113,10 @@ static void bs_request_slide_audio(BOOL play) {
             [bs_audio_player stop];
             [bs_audio_engine stop];
         });
-        if (!play) return;
+        if (sound == BSPrewarm) return;
+        AVAudioPCMBuffer *buffer = sound == BSTray ? bs_tray_buffer : bs_slide_buffer;
         [bs_audio_player stop];
-        [bs_audio_player scheduleBuffer:bs_slide_buffer completionHandler:nil];
+        [bs_audio_player scheduleBuffer:buffer completionHandler:nil];
 #if defined(__MAC_27_0)
         if (@available(macOS 27.0, *)) {
             [bs_audio_player playAndReturnError:NULL];

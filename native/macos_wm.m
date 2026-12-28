@@ -163,6 +163,7 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
 @property BOOL selected;
 @property BOOL occupied;
 @property BOOL clean;
+@property (strong) CAGradientLayer *glint;
 @end
 
 @implementation BSHudSlide
@@ -201,6 +202,8 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
     }
 }
 @end
+
+static uint64_t g_hud_generation = 0;
 
 @interface BSHudView : NSView
 - (void)showWorkspace:(int32_t)active occupiedMask:(uint64_t)mask tray:(NSArray<NSNumber *> *)tray;
@@ -256,7 +259,9 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
     for (NSInteger i = 0; i < count; i++) {
         BSHudSlide *slide = _slides[(NSUInteger)i];
         NSInteger ws = slide.number;
-        [slide.layer removeAnimationForKey:@"themeShake"];
+        [slide.layer removeAnimationForKey:@"themeMotion"];
+        [slide.glint removeFromSuperlayer];
+        slide.glint = nil;
         slide.clean = g_theme_is_hex;
         slide.selected = ws == active;
         slide.occupied = (ws >= 1 && ws <= 63) && ((mask & (1ULL << (uint64_t)(ws - 1))) != 0);
@@ -278,11 +283,72 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
         [layer addAnimation:lift forKey:@"lift"];
     }
 }
+- (void)animateTheme:(BOOL)clean generation:(uint64_t)generation {
+    NSInteger center = 0;
+    for (BSHudSlide *slide in _slides) {
+        if (slide.selected) break;
+        center++;
+    }
+    const double peak = clean ? 0.25 : 0.18;
+    const double landing = clean ? 0.48 : 0.34;
+    const double step = MIN(0.045, 0.21 / MAX(1, (NSInteger)_slides.count - 1));
+    bs_request_slide_audio(BSPrewarm);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, landing * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (generation == g_hud_generation) bs_request_slide_audio(BSTray);
+    });
+
+    for (NSInteger i = 0; i < (NSInteger)_slides.count; i++) {
+        BSHudSlide *slide = _slides[i];
+        NSInteger distance = labs(i - center);
+        double delay = distance * step;
+        slide.clean = !clean;
+        CAKeyframeAnimation *motion;
+        if (slide.selected) {
+            [slide.layer removeAnimationForKey:@"lift"];
+            motion = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+            motion.values = clean ? @[@0, @-3, @16, @0, @3, @0] : @[@0, @-5, @18, @-3, @5, @0];
+            motion.duration = landing + 0.16;
+            motion.keyTimes = @[@0, @(0.065 / motion.duration), @(peak / motion.duration),
+                                @(landing / motion.duration), @((landing + 0.07) / motion.duration), @1];
+        } else {
+            // Lean away from the impact, then recoil with decreasing amplitude.
+            CGFloat tilt = (i < center ? 1 : -1) * (clean ? 0.105 : 0.16) / sqrt(distance);
+            motion = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+            motion.values = @[@0, @(tilt), @(-tilt * 0.48), @(tilt * 0.18), @0];
+            motion.beginTime = [slide.layer convertTime:CACurrentMediaTime() fromLayer:nil] + landing + delay;
+            motion.duration = 0.26;
+        }
+        motion.calculationMode = kCAAnimationCubic;
+        [slide.layer addAnimation:motion forKey:@"themeMotion"];
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (peak + delay) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (generation != g_hud_generation) return;
+            slide.clean = clean;
+            slide.needsDisplay = YES;
+            if (!clean || slide.selected) return;
+            CAGradientLayer *glint = [CAGradientLayer layer];
+            glint.frame = slide.bounds;
+            glint.cornerRadius = 4;
+            glint.startPoint = CGPointMake(0, 0.3);
+            glint.endPoint = CGPointMake(1, 0.7);
+            glint.colors = @[(id)NSColor.clearColor.CGColor, (id)NSColor.whiteColor.CGColor,
+                             (id)NSColor.clearColor.CGColor];
+            glint.opacity = 0;
+            slide.glint = glint;
+            [slide.layer addSublayer:glint];
+            CAKeyframeAnimation *flash = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            flash.values = @[@0, @0.32, @0];
+            flash.duration = 0.18;
+            [glint addAnimation:flash forKey:@"glint"];
+        });
+    }
+}
+
 @end
 
 static NSPanel *g_hud_panel = nil;
 static BSHudView *g_hud_view = nil;
-static uint64_t g_hud_generation = 0;
+
 
 @interface BSMenuTarget : NSObject <NSMenuDelegate>
 @end
@@ -1833,7 +1899,7 @@ static CGEventRef bs_event_tap_callback(CGEventTapProxy proxy, CGEventType type,
         if ((slide_mask & 4u) && (kc == kVK_Shift || kc == kVK_RightShift) && (mods & 4u)) hit = true;
         if ((slide_mask & 8u) && (kc == kVK_Command || kc == kVK_RightCommand) && (mods & 8u)) hit = true;
         if (hit) {
-            bs_request_slide_audio(NO);
+            bs_request_slide_audio(BSPrewarm);
         }
         return event;
     }
@@ -1976,7 +2042,7 @@ static int bs_contact_frame(void *device, BSContact *contacts, int count, double
         if (i != kCFNotFound) {
             bool tracking = g_swipes[i].tracking;
             int code = bs_swipe_frame(&g_swipes[i], contacts, count, now);
-            if (!tracking && g_swipes[i].tracking) bs_request_slide_audio(NO);
+            if (!tracking && g_swipes[i].tracking) bs_request_slide_audio(BSPrewarm);
             if (code) bs_push_hotkey_event(code);
         }
     }
@@ -2447,7 +2513,7 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
         return;
     }
     BOOL switched = g_last_menubar_ws > 0 && active_ws != g_last_menubar_ws;
-    if (switched) bs_request_slide_audio(YES);
+    if (switched) bs_request_slide_audio(BSSlide);
     g_last_menubar_ws = active_ws;
     g_last_menubar_mask = occupied_mask;
     g_last_menubar_tray = trayKey;
@@ -2594,13 +2660,14 @@ void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint
         @autoreleasepool {
             NSInteger count = (NSInteger)tray.count;
             if (count < 1) count = 1;
-            const CGFloat hudH = BSHudHeight + BSHudLift + 2 * BSHudPadding;
+            const CGFloat headroom = theme_change ? 20 : 0;
+            const CGFloat hudH = headroom + BSHudHeight + BSHudLift + 2 * BSHudPadding;
             const CGFloat hudW = BSHudWidth + (CGFloat)(count - 1) * BSHudStep + 2 * BSHudPadding;
 
             NSScreen *screen = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
             NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
             CGFloat x = NSMidX(vis) - hudW * 0.5;
-            CGFloat y = NSMaxY(vis) - hudH - 20.0;
+            CGFloat y = NSMaxY(vis) - hudH - 20.0 + headroom;
             NSRect frame = NSMakeRect(x, y, hudW, hudH);
 
             if (g_hud_panel == nil) {
@@ -2639,22 +2706,7 @@ void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint
             uint64_t my_gen = g_hud_generation;
 
             if (theme_change && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
-                // Start in the outgoing palette and switch at the first big swing.
-                for (BSHudSlide *slide in g_hud_view.subviews) {
-                    slide.clean = !g_theme_is_hex;
-                    CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
-                    shake.values = @[@0, @0, @-5, @6, @-4, @3, @-1, @0];
-                    shake.duration = 0.49;
-                    shake.calculationMode = kCAAnimationCubic;
-                    [slide.layer addAnimation:shake forKey:@"themeShake"];
-                }
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 160 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                    if (g_hud_generation != my_gen) return;
-                    for (BSHudSlide *slide in g_hud_view.subviews) {
-                        slide.clean = g_theme_is_hex;
-                        slide.needsDisplay = YES;
-                    }
-                });
+                [g_hud_view animateTheme:g_theme_is_hex generation:my_gen];
             }
 
             [g_hud_panel setAlphaValue:1.0];
