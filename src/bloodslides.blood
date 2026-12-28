@@ -25,6 +25,7 @@ pub enum Msg {
     MoveWindow { id: u64, ws: u64 }
     RefreshNow
     ToggleFullBleed
+    ToggleSlideMute
     AdjustGap { delta: i64 }
     AdjustTop { delta: i64 }
     AdjustBottom { delta: i64 }
@@ -863,6 +864,11 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             sync_and_apply(mut s, true)
             s.status_msg = "synced ${s.eng.windows.len()} windows"
         }
+        Msg.ToggleSlideMute => {
+            s.cfg.mute_slide_sound = !s.cfg.mute_slide_sound
+            bloodslides.macos.MacWm.set_slide_muted(if s.cfg.mute_slide_sound { 1 } else { 0 })
+            persist_config(mut s)
+        }
         Msg.ToggleFullBleed => {
             s.cfg.padding.full_bleed = !s.cfg.padding.full_bleed
             apply_current_layout(mut s)
@@ -997,7 +1003,7 @@ priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
             v.button_box("nav_1", "Layout & Gaps", .Fill, .Hug, if s.active_tab == Tab.Layout { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 1 })
             v.button_box("nav_2", "App Rules", .Fill, .Hug, if s.active_tab == Tab.Rules { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 2 })
             v.button_box("nav_3", "Shortcuts", .Fill, .Hug, if s.active_tab == Tab.Shortcuts { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 3 })
-            v.button_box("nav_4", "Theme", .Fill, .Hug, if s.active_tab == Tab.Theme { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 4 })
+            v.button_box("nav_4", "Theme & Sound", .Fill, .Hug, if s.active_tab == Tab.Theme { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 4 })
         }
     }
 }
@@ -1207,7 +1213,7 @@ priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     let start_txt = bloodslides.config.format_hour(s.cfg.theme.blood_start_hour)
     let end_txt = bloodslides.config.format_hour(s.cfg.theme.blood_end_hour)
 
-    v.text_box("t", "Theme", .Hug, .Hug, st.pane_title)
+    v.text_box("t", "Theme & Sound", .Hug, .Hug, st.pane_title)
 
     v.col("mode_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
         v.text_box("lbl", "APPEARANCE", .Hug, .Hug, st.section_lbl)
@@ -1232,6 +1238,10 @@ priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
             "Crimson and warm charcoal with the red bloodslides menu bar icon."
         }
         v.text_box("desc", desc, .Hug, .Hug, st.text_secondary)
+    }
+
+    v.col("sound_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        ui.kit.switch(mut v, "mute_slide_sw", "Mute slide sound", s.cfg.mute_slide_sound, Msg.ToggleSlideMute, .Dark)
     }
 
     v.col("sched_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
@@ -1328,6 +1338,7 @@ pub fn main() -> u8 {
             is_hex_theme: initial_hex,
         }
 
+        bloodslides.macos.MacWm.set_slide_muted(if state.cfg.mute_slide_sound { 1 } else { 0 })
         sync_theme(mut state, true)
         if state.trusted {
             sync_and_apply(mut state, false)

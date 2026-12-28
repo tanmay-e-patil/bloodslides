@@ -121,6 +121,13 @@ test "removed_hud_option_preserves_existing_settings" {
     let decoded = std.json.decode<bloodslides.config.WmConfig>("{\"padding\":{\"inner_gap\":12},\"default_monocle\":false,\"legible_hud\":true,\"rules\":[]}")?
     assert !decoded.default_monocle
     assert decoded.padding.inner_gap == 12
+    assert !decoded.mute_slide_sound
+}
+
+test "slide_mute_persists" {
+    let cfg = bloodslides.config.WmConfig { mute_slide_sound: true }
+    let decoded = std.json.decode<bloodslides.config.WmConfig>(std.json.encode(cfg))?
+    assert decoded.mute_slide_sound
 }
 
 test "config_json_roundtrip" {

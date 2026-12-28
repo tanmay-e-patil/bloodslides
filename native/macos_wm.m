@@ -308,6 +308,7 @@ static NSMenuItem *g_ws_menu_items[9] = {0};
 static int32_t g_last_menubar_ws = -1;
 static int32_t g_last_menubar_mask = -1;
 static NSSound *g_slide_sound;
+static BOOL g_slide_muted = NO;
 
 typedef struct {
     uint64_t handle;
@@ -2028,6 +2029,13 @@ int32_t bs_local_hour(void) {
     }
 }
 
+void bs_set_slide_muted(int32_t muted) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_slide_muted = muted != 0;
+        if (g_slide_muted) [g_slide_sound stop];
+    });
+}
+
 void bs_set_theme(int32_t is_hex, int32_t mode_code) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
@@ -2169,7 +2177,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
 
             }
 
-            if (switched) {
+            if (switched && !g_slide_muted) {
                 [g_slide_sound stop];
                 [g_slide_sound play];
             }

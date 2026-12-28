@@ -28,6 +28,7 @@ pub struct ThemeConfig {
 pub struct WmConfig {
     pub padding: Padding = Padding {}
     pub default_monocle: bool = true
+    pub mute_slide_sound: bool = false
     pub rules: Vec<AppRule> = []
     pub theme: ThemeConfig = ThemeConfig {}
 }
