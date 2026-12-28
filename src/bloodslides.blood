@@ -820,7 +820,6 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             if next_id != 0 {
                 apply_current_layout(mut s)
                 s.status_msg = "focused next window"
-                show_ws_hud(s, ws_hud_summary(s))
             }
         }
         bloodslides.macos.HotkeyAction.FocusPrev => {
@@ -829,7 +828,6 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             if prev_id != 0 {
                 apply_current_layout(mut s)
                 s.status_msg = "focused previous window"
-                show_ws_hud(s, ws_hud_summary(s))
             }
         }
         bloodslides.macos.HotkeyAction.ToggleLayout => {
@@ -837,7 +835,6 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             apply_current_layout(mut s)
             let lbl = bloodslides.engine.layout_label(next)
             s.status_msg = "slide ${slide_key(s.eng.active_workspace)} -> $lbl"
-            show_ws_hud(s, ws_hud_summary(s))
         }
         bloodslides.macos.HotkeyAction.ToggleFloat => {
             sync_if_dirty(mut s)
@@ -846,21 +843,18 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
                 let _ = bloodslides.engine.toggle_floating(mut s.eng, fid)
                 apply_current_layout(mut s)
                 s.status_msg = "toggled float on focused window"
-                show_ws_hud(s, "Slide ${slide_key(s.eng.active_workspace)} · Toggled Floating")
             }
         }
         bloodslides.macos.HotkeyAction.RefreshLayout => {
             let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
             sync_and_apply(mut s, true)
             s.status_msg = "synced ${s.eng.windows.len()} windows"
-            show_ws_hud(s, ws_hud_summary(s))
         }
         bloodslides.macos.HotkeyAction.FlipSplit => {
             sync_if_dirty(mut s)
             if bloodslides.engine.flip_focused_split(mut s.eng) {
                 apply_current_layout(mut s)
                 s.status_msg = "flipped split axis"
-                show_ws_hud(s, ws_hud_summary(s))
             }
         }
         bloodslides.macos.HotkeyAction.ResizeGrow => {
@@ -1147,7 +1141,6 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             apply_current_layout(mut s)
             let lbl = bloodslides.engine.layout_label(mode)
             s.status_msg = "slide ${s.eng.active_workspace} -> $lbl"
-            show_ws_hud(s, ws_hud_summary(s))
         }
         Msg.CycleFocus { forward } => {
             let _ = bloodslides.engine.cycle_focus(mut s.eng, forward)
