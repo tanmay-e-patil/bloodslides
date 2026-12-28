@@ -55,7 +55,7 @@ EOF
 
 SIGN_ID="${BLOODSLIDES_SIGN_IDENTITY:-}"
 if [ -z "$SIGN_ID" ]; then
-    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/{print $2; exit}')
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development|Developer ID Application/{print $2; exit}')
 fi
 if [ -z "$SIGN_ID" ]; then
     SIGN_ID="-"

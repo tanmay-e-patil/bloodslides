@@ -2071,7 +2071,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 NSMenu *menu = [[NSMenu alloc] initWithTitle:@"bloodslides"];
                 menu.delegate = g_menu_target;
                 for (int i = 1; i <= 9; i++) {
-                    NSString *title = [NSString stringWithFormat:@"Workspace %d", i];
+                    NSString *title = [NSString stringWithFormat:@"Slide %d", i];
                     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(onSelectWorkspace:) keyEquivalent:@""];
                     item.target = g_menu_target;
                     item.tag = i;
@@ -2166,8 +2166,8 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 BOOL occupied = ((occupied_mask & (1 << (i - 1))) != 0);
                 item.state = (i == active_ws) ? NSControlStateValueOn : NSControlStateValueOff;
                 item.title = occupied
-                    ? [NSString stringWithFormat:@"Workspace %d  •", i]
-                    : [NSString stringWithFormat:@"Workspace %d", i];
+                    ? [NSString stringWithFormat:@"Slide %d  •", i]
+                    : [NSString stringWithFormat:@"Slide %d", i];
             }
         }
     });

@@ -2,14 +2,14 @@
 
 # bloodslides
 
-A **monocle-first**, AeroSpace-inspired virtual workspace window manager for macOS, written in the [Blood](https://blood-lang.org) programming language with a native GPU-accelerated GUI styled in the Hex design language.
+A **monocle-first**, AeroSpace-inspired virtual desktop slide window manager for macOS, written in the [Blood](https://blood-lang.org) programming language with a native GPU-accelerated GUI styled in the Hex design language.
 
 ## Features
 
-- **Monocle-first workspaces (`1..9`)**: Active windows automatically maximize to fill your screen without macOS native fullscreen Spaces animations.
-- **AeroSpace-style instant switching**: Inactive workspace windows are parked at the screen corner and restored instantaneously on workspace switch.
-- **Flexible layouts per workspace**: Toggle any workspace between **Monocle**, **Split H**, and **Split V**, or mark individual windows as **Floating**.
-- **App-to-workspace rules**: Automatically route apps (e.g. `Safari`, `Ghostty`, `Slack`) to designated workspaces and floating states, saved to `~/.config/bloodslides/config.json`.
+- **Monocle-first slides (`1..9`)**: Active windows automatically maximize to fill your screen without macOS native fullscreen Spaces animations.
+- **AeroSpace-style instant switching**: Inactive slide windows are parked at the screen corner and restored instantaneously on slide switch.
+- **Flexible layouts per slide**: Toggle any slide between **Monocle**, **Split H**, and **Split V**, or mark individual windows as **Floating**.
+- **App-to-slide rules**: Automatically route apps (e.g. `Safari`, `Ghostty`, `Slack`) to designated slides and floating states, saved to `~/.config/bloodslides/config.json`.
 - **Menu bar & Dock padding / Full-bleed**: Respect macOS `visibleFrame` or expand edge-to-edge with configurable outer padding and inner split gaps.
 - **Native Blood GUI (`pkg/ui`)**: Two-pane Hex-style dark desktop control center with squircle cards, hairline borders, tabular monospace keycaps, and spring-animated controls.
 
@@ -17,12 +17,12 @@ A **monocle-first**, AeroSpace-inspired virtual workspace window manager for mac
 
 | Shortcut | Action |
 |---|---|
-| Three-finger swipe left / right | Next / previous workspace, stopping at 1 and 9 |
-| `Option + 1..9` | Switch to Workspace `1..9` |
-| `Option + Tab` | Switch to previous workspace |
-| `Option + Shift + 1..9` | Move focused window to Workspace `1..9` |
-| `Option + J` / `Option + K` | Cycle next / previous window in the active workspace |
-| `Option + M` | Cycle workspace layout (`Monocle` -> `Split H` -> `Split V`) |
+| Three-finger swipe left / right | Next / previous slide, stopping at 1 and 9 |
+| `Option + 1..9` | Switch to Slide `1..9` |
+| `Option + Tab` | Switch to previous slide |
+| `Option + Shift + 1..9` | Move focused window to Slide `1..9` |
+| `Option + J` / `Option + K` | Cycle next / previous window in the active slide |
+| `Option + M` | Cycle slide layout (`Monocle` -> `Split H` -> `Split V`) |
 | `Option + F` | Toggle Floating on the focused window |
 | `Option + R` | Sync windows & re-apply layout |
 
@@ -45,6 +45,6 @@ blood build bloodslides.main -o ./bloodslides
 
 To build and launch the menu bar app, run `sh scripts/build_app.sh && open bloodslides.app`.
 
-With Accessibility access, Bloodslides starts in the menu bar without a Dock icon. Choose **Open bloodslides** from its menu to show the controls. Closing the window keeps workspace management, shortcuts, and gestures running. Choose **Quit bloodslides** to restore parked windows and exit.
+With Accessibility access, Bloodslides starts in the menu bar without a Dock icon. Choose **Open bloodslides** from its menu to show the controls. Closing the window keeps slide management, shortcuts, and gestures running. Choose **Quit bloodslides** to restore parked windows and exit.
 
 On first launch, click **Grant Access** in the top banner to enable macOS Accessibility permission (`System Settings -> Privacy & Security -> Accessibility`).
