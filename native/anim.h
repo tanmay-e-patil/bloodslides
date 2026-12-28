@@ -76,3 +76,17 @@ static inline void bs_fit_columns(BSRect *left, BSRect *right, double fixed_left
     right->x += delta;
     right->w -= delta;
 }
+
+// macOS clamps standard windows below the menu bar even when full_bleed targets y < top.
+// Preserve the accepted clamped bounds so already-placed tiles don't trigger no-op animations.
+static inline BSRect bs_clamp_target_to_menubar(BSRect cur, BSRect target, double top, double eps) {
+    if (target.y < top && fabs(cur.y - top) <= eps) {
+        if (fabs((cur.y + cur.h) - (target.y + target.h)) <= eps) {
+            target.h -= top - target.y;
+            target.y = top;
+        } else if (fabs(cur.h - target.h) <= eps) {
+            target.y = top;
+        }
+    }
+    return target;
+}

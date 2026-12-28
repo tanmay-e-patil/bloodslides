@@ -3,6 +3,7 @@ set -eu
 
 BLOOD="${BLOOD:-$HOME/.blood/bin/blood}"
 APP_DIR="bloodslides.app"
+VERSION="${VERSION:-0.1.0}"
 
 "$BLOOD" build bloodslides.main --release --opt z --lto full -o ./bloodslides
 
@@ -27,7 +28,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$APP_DIR/Contents/Resources/bloodslides.icns"
 
-cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
+cat > "$APP_DIR/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -41,9 +42,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
     <key>CFBundleIdentifier</key>
     <string>com.bloodslides.app</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleExecutable</key>
     <string>bloodslides</string>
     <key>CFBundlePackageType</key>
@@ -60,12 +61,19 @@ EOF
 
 SIGN_ID="${BLOODSLIDES_SIGN_IDENTITY:-}"
 if [ -z "$SIGN_ID" ]; then
-    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development|Developer ID Application/{print $2; exit}')
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/{print $2; exit}')
+fi
+if [ -z "$SIGN_ID" ]; then
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/{print $2; exit}')
 fi
 if [ -z "$SIGN_ID" ]; then
     SIGN_ID="-"
 fi
 
-codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_DIR"
+if [ "$SIGN_ID" = "-" ]; then
+    codesign --force --deep --options runtime --sign "-" "$APP_DIR"
+else
+    codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_DIR"
+fi
 echo "Signed $APP_DIR with: $SIGN_ID"
 echo "Built $APP_DIR (run with: open $APP_DIR)"
