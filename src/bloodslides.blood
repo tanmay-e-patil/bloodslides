@@ -61,6 +61,7 @@ pub enum Msg {
 
 pub struct AppState {
     controls_visible: bool,
+    pub is_settings_helper: bool
     pub eng: bloodslides.engine.WmEngine
     pub cfg: bloodslides.config.WmConfig
     pub trusted: bool
@@ -607,6 +608,44 @@ priv fn index_to_theme_mode(idx: u64) -> str {
     }
 }
 
+priv fn send_daemon_cmd(cmd: str) needs { bloodslides.macos.MacWm } {
+    let bytes = std.bytes.of_str(cmd)
+    let _ = bloodslides.macos.MacWm.ipc_send_cmd(bytes, bytes.len().to_i32())
+}
+
+priv fn parse_u64_ascii(s: str) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let acc: u64 = 0
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 48u8 && b <= 57u8 {
+            acc = acc * 10 + (b - 48u8).to_u64()
+        }
+    }
+    acc
+}
+
+priv fn split_cmd_parts(cmd: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let bytes = std.bytes.of_str(cmd)
+    let start: u64 = 0
+    let in_tok = false
+    for i in 0..bytes.len() {
+        let is_sp = bytes[i] == 32u8
+        if !is_sp && !in_tok {
+            start = i
+            in_tok = true
+        } else if is_sp && in_tok {
+            parts.push(cmd[start..i].clone())
+            in_tok = false
+        }
+    }
+    if in_tok {
+        parts.push(cmd[start..bytes.len()].clone())
+    }
+    parts
+}
+
 priv fn sync_theme(mut s: AppState, force_native: bool) needs { bloodslides.macos.MacWm } {
     let hour = bloodslides.macos.MacWm.local_hour().to_i64()
     let next_hex = bloodslides.config.resolve_clean_theme(s.cfg.theme, hour)
@@ -615,10 +654,12 @@ priv fn sync_theme(mut s: AppState, force_native: bool) needs { bloodslides.maco
         let changed = next_hex != s.is_hex_theme
         s.local_hour = hour
         s.is_hex_theme = next_hex
-        bloodslides.macos.MacWm.set_theme(if next_hex { 1 } else { 0 }, mode_idx)
-        if changed {
-            let label = if next_hex { "Clean theme" } else { "Blood theme" }
-            bloodslides.macos.show_hud(s.eng.active_workspace, occupied_mask(s.eng), tray_csv(s.eng), label, true)
+        if !s.is_settings_helper {
+            bloodslides.macos.MacWm.set_theme(if next_hex { 1 } else { 0 }, mode_idx)
+            if changed {
+                let label = if next_hex { "Clean theme" } else { "Blood theme" }
+                bloodslides.macos.show_hud(s.eng.active_workspace, occupied_mask(s.eng), tray_csv(s.eng), label, true)
+            }
         }
     }
 }
@@ -644,12 +685,18 @@ priv fn clamp_pad(v: i64) -> i64 {
 }
 
 priv fn refresh_menubar(s: AppState) needs { bloodslides.macos.MacWm } {
+    if s.is_settings_helper {
+        return
+    }
     bloodslides.macos.update_menubar(s.eng.active_workspace, occupied_mask(s.eng), tray_csv(s.eng))
 }
 
-priv fn persist_session(s: AppState) needs { std.sys.Env, std.sys.Fs } {
+priv fn persist_session(s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     let sess = bloodslides.engine.export_session(s.eng)
     let _ = bloodslides.config.save_session(sess)
+    if s.is_settings_helper {
+        send_daemon_cmd("reload_prefs")
+    }
 }
 
 priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm } {
@@ -676,6 +723,9 @@ priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm
 }
 
 priv fn apply_current_layout(mut s: AppState) needs { bloodslides.macos.MacWm } {
+    if s.is_settings_helper {
+        return
+    }
     s.preview_active = false
     refresh_menubar(s)
     if !s.trusted {
@@ -697,6 +747,9 @@ priv fn apply_current_layout(mut s: AppState) needs { bloodslides.macos.MacWm } 
 }
 
 priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { bloodslides.macos.MacWm } {
+    if s.is_settings_helper {
+        return
+    }
     s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
     if !s.trusted {
         refresh_menubar(s)
@@ -741,6 +794,9 @@ priv fn tray_csv(eng: bloodslides.engine.WmEngine) -> str {
 }
 
 priv fn show_ws_hud(s: AppState, subtitle: str) needs { bloodslides.macos.MacWm } {
+    if s.is_settings_helper {
+        return
+    }
     let mask = occupied_mask(s.eng)
     bloodslides.macos.show_hud(s.eng.active_workspace, mask, tray_csv(s.eng), subtitle, false)
 }
@@ -881,9 +937,12 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
     }
 }
 
-priv fn persist_config(mut s: AppState) needs { std.sys.Env, std.sys.Fs } {
+priv fn persist_config(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     if bloodslides.config.save_config(s.cfg) {
         s.status_msg = "saved ~/.config/bloodslides/config.json"
+        if s.is_settings_helper {
+            send_daemon_cmd("reload_config")
+        }
     } else {
         s.status_msg = "failed to write config.json"
     }
@@ -918,6 +977,9 @@ priv fn action_uses_key(sc: bloodslides.config.ShortcutsConfig, mods: i64, key: 
 }
 
 priv fn apply_shortcuts(mut s: AppState) needs { bloodslides.macos.MacWm } {
+    if s.is_settings_helper {
+        return
+    }
     let sc = s.cfg.shortcuts
     bloodslides.macos.MacWm.set_trackpad_swipe_enabled(if sc.trackpad_swipe { 1 } else { 0 })
     let slide_mods = (sc.switch_slide_mods | sc.next_slide.modifiers | sc.prev_slide.modifiers) & 15
@@ -1036,13 +1098,40 @@ priv fn get_action_key(sc: bloodslides.config.ShortcutsConfig, action: u64) -> s
     }
 }
 
+priv fn reload_helper_state(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    s.cfg = bloodslides.config.load_config()
+    let fresh_eng = bloodslides.engine.new_engine(s.cfg.default_monocle)
+    if bloodslides.config.load_session() is .Some(sess) {
+        bloodslides.engine.restore_session(mut fresh_eng, sess)
+    }
+    s.eng = move fresh_eng
+    s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
+    s.launch_at_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
+    s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+    sync_theme(mut s, false)
+}
+
 priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     match move msg {
         Msg.CloseControls => {
             s.controls_visible = false
+            if s.is_settings_helper {
+                cmds.quit()
+            }
         }
         Msg.Wake => {
             bloodslides.macos.MacWm.drain_wake_fd()
+            if s.is_settings_helper {
+                let ev = bloodslides.macos.MacWm.settings_poll_event()
+                if ev == 2 {
+                    cmds.quit()
+                } else if ev == 1 {
+                    reload_helper_state(mut s)
+                    s.controls_visible = true
+                    bloodslides.macos.MacWm.raise_controls_window()
+                }
+                return
+            }
             loop {
                 let code = bloodslides.macos.MacWm.poll_hotkey()
                 if code == 0 {
@@ -1105,6 +1194,12 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             s.session_dirty = false
         }
         Msg.SafetySync => {
+            if s.is_settings_helper {
+                if s.controls_visible {
+                    reload_helper_state(mut s)
+                }
+                return
+            }
             sync_theme(mut s, false)
             s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
             if !s.pending_rebalance {
@@ -1121,6 +1216,9 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         }
         Msg.RequestTrust => {
             s.trusted = bloodslides.macos.MacWm.request_trust() != 0
+            if s.is_settings_helper {
+                send_daemon_cmd("trust")
+            }
             if s.trusted {
                 apply_shortcuts(mut s)
                 sync_and_apply(mut s, true)
@@ -1130,6 +1228,12 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             }
         }
         Msg.SwitchWorkspace { ws } => {
+            if s.is_settings_helper {
+                bloodslides.engine.switch_workspace(mut s.eng, ws)
+                send_daemon_cmd("switch $ws")
+                s.status_msg = "slide $ws"
+                return
+            }
             sync_and_apply(mut s, false)
             bloodslides.engine.switch_workspace(mut s.eng, ws)
             apply_current_layout(mut s)
@@ -1138,29 +1242,57 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         }
         Msg.SetLayout { mode } => {
             bloodslides.engine.set_active_layout(mut s.eng, mode)
-            apply_current_layout(mut s)
+            if s.is_settings_helper {
+                let code = layout_to_index(mode)
+                send_daemon_cmd("layout $code")
+            } else {
+                apply_current_layout(mut s)
+            }
             let lbl = bloodslides.engine.layout_label(mode)
             s.status_msg = "slide ${s.eng.active_workspace} -> $lbl"
         }
         Msg.CycleFocus { forward } => {
             let _ = bloodslides.engine.cycle_focus(mut s.eng, forward)
-            apply_current_layout(mut s)
+            if s.is_settings_helper {
+                let dir: u64 = if forward { 1 } else { 0 }
+                send_daemon_cmd("cycle $dir")
+            } else {
+                apply_current_layout(mut s)
+            }
         }
         Msg.FocusWindow { id } => {
             let _ = bloodslides.engine.focus_window_in_active(mut s.eng, id)
-            apply_current_layout(mut s)
+            if s.is_settings_helper {
+                send_daemon_cmd("focus $id")
+            } else {
+                apply_current_layout(mut s)
+            }
         }
         Msg.ToggleFloat { id } => {
             let _ = bloodslides.engine.toggle_floating(mut s.eng, id)
-            apply_current_layout(mut s)
+            if s.is_settings_helper {
+                send_daemon_cmd("float $id")
+            } else {
+                apply_current_layout(mut s)
+            }
         }
         Msg.MoveWindow { id, ws } => {
             if bloodslides.engine.move_window_to_workspace(mut s.eng, id, ws) {
-                apply_current_layout(mut s)
+                if s.is_settings_helper {
+                    send_daemon_cmd("move $id $ws")
+                } else {
+                    apply_current_layout(mut s)
+                }
                 s.status_msg = "moved window -> slide $ws"
             }
         }
         Msg.RefreshNow => {
+            if s.is_settings_helper {
+                send_daemon_cmd("refresh")
+                reload_helper_state(mut s)
+                s.status_msg = "synced ${s.eng.windows.len()} windows"
+                return
+            }
             let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
             sync_and_apply(mut s, true)
             s.status_msg = "synced ${s.eng.windows.len()} windows"
@@ -1376,12 +1508,22 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             }
         }
         Msg.FlipSplit => {
+            if s.is_settings_helper {
+                send_daemon_cmd("flip")
+                s.status_msg = "flipped split axis"
+                return
+            }
             if bloodslides.engine.flip_focused_split(mut s.eng) {
                 apply_current_layout(mut s)
                 s.status_msg = "flipped split axis"
             }
         }
         Msg.BalanceTree => {
+            if s.is_settings_helper {
+                send_daemon_cmd("balance")
+                s.status_msg = "balanced pane sizes"
+                return
+            }
             if bloodslides.engine.balance_active_tree(mut s.eng) {
                 apply_current_layout(mut s)
                 s.status_msg = "balanced pane sizes"
@@ -2080,6 +2222,355 @@ priv fn draw_app(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn handle_daemon_ipc_cmd(mut s: AppState, cmd: str) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    let parts = split_cmd_parts(cmd)
+    if parts.is_empty() {
+        return
+    }
+    let op = parts[0]
+    if op == "reload_config" {
+        s.cfg = bloodslides.config.load_config()
+        bloodslides.macos.MacWm.set_slide_muted(if s.cfg.mute_slide_sound { 1 } else { 0 })
+        apply_shortcuts(mut s)
+        sync_theme(mut s, true)
+        let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
+        sync_and_apply(mut s, true)
+        if !s.eng.windows.is_empty() {
+            persist_session(s)
+            s.session_dirty = false
+        }
+        return
+    }
+    if op == "reload_prefs" {
+        if bloodslides.config.load_session() is .Some(sess) {
+            s.eng.app_prefs = move sess.app_prefs
+            apply_current_layout(mut s)
+            refresh_menubar(s)
+            if !s.eng.windows.is_empty() {
+                persist_session(s)
+                s.session_dirty = false
+            }
+        }
+        return
+    }
+    if op == "switch" && parts.len() >= 2 {
+        let ws = parse_u64_ascii(parts[1])
+        sync_and_apply(mut s, false)
+        bloodslides.engine.switch_workspace(mut s.eng, ws)
+        apply_current_layout(mut s)
+        show_ws_hud(s, ws_hud_summary(s))
+        if !s.eng.windows.is_empty() {
+            persist_session(s)
+            s.session_dirty = false
+        }
+        return
+    }
+    if op == "layout" && parts.len() >= 2 {
+        let mode = index_to_layout(parse_u64_ascii(parts[1]))
+        bloodslides.engine.set_active_layout(mut s.eng, mode)
+        apply_current_layout(mut s)
+        if !s.eng.windows.is_empty() {
+            persist_session(s)
+            s.session_dirty = false
+        }
+        return
+    }
+    if op == "cycle" && parts.len() >= 2 {
+        let fwd = parse_u64_ascii(parts[1]) != 0
+        let _ = bloodslides.engine.cycle_focus(mut s.eng, fwd)
+        apply_current_layout(mut s)
+        return
+    }
+    if op == "focus" && parts.len() >= 2 {
+        let id = parse_u64_ascii(parts[1])
+        let _ = bloodslides.engine.focus_window_in_active(mut s.eng, id)
+        apply_current_layout(mut s)
+        return
+    }
+    if op == "float" && parts.len() >= 2 {
+        let id = parse_u64_ascii(parts[1])
+        let _ = bloodslides.engine.toggle_floating(mut s.eng, id)
+        apply_current_layout(mut s)
+        if !s.eng.windows.is_empty() {
+            persist_session(s)
+            s.session_dirty = false
+        }
+        return
+    }
+    if op == "move" && parts.len() >= 3 {
+        let id = parse_u64_ascii(parts[1])
+        let ws = parse_u64_ascii(parts[2])
+        if bloodslides.engine.move_window_to_workspace(mut s.eng, id, ws) {
+            apply_current_layout(mut s)
+            if !s.eng.windows.is_empty() {
+                persist_session(s)
+                s.session_dirty = false
+            }
+        }
+        return
+    }
+    if op == "refresh" {
+        let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
+        sync_and_apply(mut s, true)
+        if !s.eng.windows.is_empty() {
+            persist_session(s)
+            s.session_dirty = false
+        }
+        return
+    }
+    if op == "flip" {
+        if bloodslides.engine.flip_focused_split(mut s.eng) {
+            apply_current_layout(mut s)
+        }
+        return
+    }
+    if op == "balance" {
+        if bloodslides.engine.balance_active_tree(mut s.eng) {
+            apply_current_layout(mut s)
+        }
+        return
+    }
+    if op == "trust" {
+        s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
+        if s.trusted {
+            apply_shortcuts(mut s)
+            sync_and_apply(mut s, true)
+        }
+    }
+}
+
+priv fn process_daemon_events(mut s: AppState) -> bool needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    bloodslides.macos.MacWm.drain_wake_fd()
+    let should_quit = false
+    loop {
+        let code = bloodslides.macos.MacWm.poll_hotkey()
+        if code == 0 {
+            break
+        }
+        if code == 301 {
+            if !s.eng.windows.is_empty() {
+                persist_session(s)
+                s.session_dirty = false
+            }
+            bloodslides.macos.MacWm.open_settings_helper()
+            continue
+        }
+        if code == 302 {
+            if s.session_dirty && !s.eng.windows.is_empty() {
+                persist_session(s)
+                s.session_dirty = false
+            }
+            should_quit = true
+            break
+        }
+        if code == 306 {
+            // Menu opening: flush latest session state for the prewarmed settings helper.
+            if !s.eng.windows.is_empty() {
+                persist_session(s)
+                s.session_dirty = false
+            }
+            continue
+        }
+        if code >= 303 && code <= 305 {
+            s.cfg.theme.mode = index_to_theme_mode((code - 303).to_u64())
+            sync_theme(mut s, true)
+            persist_config(mut s)
+            continue
+        }
+        let action = bloodslides.macos.decode_hotkey(code, s.eng.active_workspace)
+        handle_hotkey(mut s, action)
+    }
+    if should_quit {
+        return true
+    }
+
+    let ipc_buf: Vec<u8> = Vec.filled(256, 0)
+    loop {
+        let n = bloodslides.macos.MacWm.ipc_poll_cmd(mut ipc_buf, 256)
+        if n <= 0 {
+            break
+        }
+        let cmd = bloodslides.macos.read_utf8_buf(ipc_buf, n)
+        handle_daemon_ipc_cmd(mut s, cmd)
+    }
+
+    if bloodslides.macos.MacWm.poll_animation_done() != 0 && s.pending_rebalance {
+        s.pending_rebalance = false
+        rebalance_active_layout(mut s)
+    }
+    if s.trusted && !s.pending_rebalance {
+        let name: Vec<u8> = Vec.filled(128, 0)
+        let width: Vec<f64> = [0.0]
+        let len = bloodslides.macos.MacWm.poll_launch(mut name, 128, mut width)
+        if len < 0 && s.preview_active {
+            apply_current_layout(mut s)
+        } else if len > 0 {
+            let screen = bloodslides.macos.screen_bounds(s.cfg.padding.full_bleed)
+            let ops = bloodslides.engine.launch_preview_ops(s.eng, screen, s.cfg.padding,
+                bloodslides.macos.read_utf8_buf(name, len), s.cfg.rules, width[0])
+            if !ops.is_empty() {
+                s.preview_active = true
+                let _ = bloodslides.engine.apply_ops(ops)
+            } else if s.preview_active {
+                apply_current_layout(mut s)
+            }
+        }
+    }
+    if !s.pending_rebalance && bloodslides.macos.MacWm.poll_window_changes() != 0 {
+        sync_and_apply(mut s, false)
+    }
+    false
+}
+
+priv fn run_settings_helper(prewarm: bool) -> u8 needs { std.sys.Env, std.sys.Fs, ui.WindowHost, bloodslides.macos.MacWm } {
+    bloodslides.macos.MacWm.settings_init()
+    let cfg = bloodslides.config.load_config()
+    let eng = bloodslides.engine.new_engine(cfg.default_monocle)
+    if bloodslides.config.load_session() is .Some(sess) {
+        bloodslides.engine.restore_session(mut eng, sess)
+    }
+    let trusted = bloodslides.macos.MacWm.is_trusted() != 0
+    let wake_fd = bloodslides.macos.MacWm.wake_fd()
+    let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
+    let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
+    let initial_tp_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+    let initial_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
+
+    let state = AppState {
+        controls_visible: !prewarm,
+        is_settings_helper: true,
+        eng: move eng,
+        cfg: move cfg,
+        trusted: trusted,
+        hotkeys_count: 0,
+        active_tab: Tab.Workspaces,
+        wake_fd: wake_fd,
+        session_dirty: false,
+        status_msg: if trusted {
+            "ready · ⌥1–9/A–Z switch · ⌥←/→ slide · ⌥/ layout"
+        } else {
+            "waiting for macOS Accessibility permission"
+        },
+        pending_rebalance: false,
+        preview_active: false,
+        local_hour: initial_hour,
+        is_hex_theme: initial_hex,
+        launch_at_login: initial_login,
+        trackpad_conflict: initial_tp_conflict,
+        expanded_key_picker: -1,
+        show_letter_slides: false,
+        expanded_app_letters: "",
+    }
+
+    if state.controls_visible {
+        bloodslides.macos.MacWm.raise_controls_window()
+    }
+
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_quit_policy(ui.app.QuitPolicy.Explicit)
+
+    while r.next(
+        mut state,
+        { s, mut sh =>
+            if s.wake_fd >= 0 {
+                sh.fd(s.wake_fd, Msg.Wake)
+            }
+            if s.controls_visible {
+                sh.every("sync_state", std.time.Duration { ns: 1_000_000_000 }, Msg.SafetySync)
+            }
+            sh.window_with(ui.app.MAIN, "bloodslides", ui.app.WindowSpec {
+                kind: ui.app.WindowKind.Standard {
+                    initial_size: ui.app.Size { w: 880.0, h: 620.0 },
+                    visible: s.controls_visible,
+                },
+            })
+            sh.on_close(Msg.CloseControls)
+        },
+        { _id, s, mut v => draw_app(s, mut v) },
+        { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
+    ) {}
+    0u8
+}
+
+priv fn run_daemon() -> u8 needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+    bloodslides.macos.MacWm.daemon_init()
+    let cfg = bloodslides.config.load_config()
+    let eng = bloodslides.engine.new_engine(cfg.default_monocle)
+    if bloodslides.config.load_session() is .Some(sess) {
+        bloodslides.engine.restore_session(mut eng, sess)
+    }
+    let trusted = bloodslides.macos.MacWm.is_trusted() != 0
+    let wake_fd = bloodslides.macos.MacWm.wake_fd()
+    bloodslides.macos.MacWm.set_slide_muted(if cfg.mute_slide_sound { 1 } else { 0 })
+    let hk_count = bloodslides.macos.MacWm.register_hotkeys()
+    defer {
+        bloodslides.macos.MacWm.daemon_shutdown()
+        bloodslides.macos.MacWm.restore_all_parked()
+        bloodslides.macos.MacWm.unregister_hotkeys()
+    }
+
+    let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
+    let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
+    let state = AppState {
+        controls_visible: false,
+        is_settings_helper: false,
+        eng: move eng,
+        cfg: move cfg,
+        trusted: trusted,
+        hotkeys_count: hk_count,
+        active_tab: Tab.Workspaces,
+        wake_fd: wake_fd,
+        session_dirty: false,
+        status_msg: "",
+        pending_rebalance: false,
+        preview_active: false,
+        local_hour: initial_hour,
+        is_hex_theme: initial_hex,
+        launch_at_login: false,
+        trackpad_conflict: 0,
+        expanded_key_picker: -1,
+        show_letter_slides: false,
+        expanded_app_letters: "",
+    }
+
+    apply_shortcuts(mut state)
+    sync_theme(mut state, true)
+    if state.trusted {
+        sync_and_apply(mut state, false)
+        if !state.eng.windows.is_empty() {
+            persist_session(state)
+            state.session_dirty = false
+        }
+    } else {
+        // First-run without Accessibility permission: open Settings immediately so user sees Grant Access.
+        bloodslides.macos.MacWm.open_settings_helper()
+    }
+    refresh_menubar(state)
+
+    let idle_iters: u64 = 0
+    loop {
+        if process_daemon_events(mut state) {
+            break
+        }
+        let wait_ms: i32 = if state.session_dirty { 1000 } else { 30000 }
+        let woke = bloodslides.macos.MacWm.daemon_wait(wait_ms)
+        if woke == 0 {
+            if state.session_dirty && !state.eng.windows.is_empty() {
+                persist_session(state)
+                state.session_dirty = false
+            } else {
+                idle_iters += 1
+                sync_theme(mut state, false)
+                if !state.pending_rebalance {
+                    sync_and_apply(mut state, false)
+                }
+            }
+        }
+    }
+    0u8
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, bloodslides.macos.MacWm } {
         let args = std.os.args()
@@ -2087,85 +2578,18 @@ pub fn main() -> u8 {
             bloodslides.macos.MacWm.restore_all_parked()
             return 0u8
         }
-
-        let cfg = bloodslides.config.load_config()
-        let eng = bloodslides.engine.new_engine(cfg.default_monocle)
-        if bloodslides.config.load_session() is .Some(sess) {
-            bloodslides.engine.restore_session(mut eng, sess)
+        let settings_mode = false
+        let prewarm_mode = false
+        for i in 0..args.len() {
+            if args[i] == "--settings" {
+                settings_mode = true
+            } else if args[i] == "--prewarm" {
+                prewarm_mode = true
+            }
         }
-        let trusted = bloodslides.macos.MacWm.is_trusted() != 0
-        let wake_fd = bloodslides.macos.MacWm.wake_fd()
-        bloodslides.macos.MacWm.set_slide_muted(if cfg.mute_slide_sound { 1 } else { 0 })
-        let hk_count = bloodslides.macos.MacWm.register_hotkeys()
-        defer {
-            bloodslides.macos.MacWm.restore_all_parked()
-            bloodslides.macos.MacWm.unregister_hotkeys()
+        if settings_mode {
+            return run_settings_helper(prewarm_mode)
         }
-
-        let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
-        let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
-        let initial_tp_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
-        let initial_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
-        let state = AppState {
-            controls_visible: !trusted,
-            eng: move eng,
-            cfg: move cfg,
-            trusted: trusted,
-            hotkeys_count: hk_count,
-            active_tab: Tab.Workspaces,
-            wake_fd: wake_fd,
-            session_dirty: false,
-            status_msg: if trusted {
-                "ready · ⌥1–9/A–Z switch · ⌥←/→ slide · ⌥/ layout"
-            } else {
-                "waiting for macOS Accessibility permission"
-            },
-            pending_rebalance: false,
-            preview_active: false,
-            local_hour: initial_hour,
-            is_hex_theme: initial_hex,
-            launch_at_login: initial_login,
-            trackpad_conflict: initial_tp_conflict,
-            expanded_key_picker: -1,
-            show_letter_slides: false,
-            expanded_app_letters: "",
-        }
-
-        apply_shortcuts(mut state)
-        sync_theme(mut state, true)
-        if state.trusted {
-            sync_and_apply(mut state, false)
-        }
-        refresh_menubar(state)
-        if state.controls_visible {
-            bloodslides.macos.MacWm.raise_controls_window()
-        }
-
-        let r = ui.app.Runner.open<ui.app.Main, Msg>()
-        defer r.close()
-        r.set_quit_policy(ui.app.QuitPolicy.Explicit)
-
-        while r.next(
-            mut state,
-            { s, mut sh =>
-                if s.wake_fd >= 0 {
-                    sh.fd(s.wake_fd, Msg.Wake)
-                }
-                if s.session_dirty {
-                    sh.every("save_session", std.time.Duration { ns: 1_000_000_000 }, Msg.FlushSession)
-                }
-                sh.every("safety_sync", std.time.Duration { ns: 30_000_000_000 }, Msg.SafetySync)
-                sh.window_with(ui.app.MAIN, "bloodslides", ui.app.WindowSpec {
-                    kind: ui.app.WindowKind.Standard {
-                        initial_size: ui.app.Size { w: 880.0, h: 620.0 },
-                        visible: s.controls_visible,
-                    },
-                })
-                sh.on_close(Msg.CloseControls)
-            },
-            { _id, s, mut v => draw_app(s, mut v) },
-            { mut s, move msg, mut cmds => handle_msg(mut s, move msg, mut cmds) },
-        ) {}
-        0u8
+        run_daemon()
     }
 }

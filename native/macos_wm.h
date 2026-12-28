@@ -69,6 +69,16 @@ int32_t bs_local_hour(void);
 int32_t bs_launch_at_login_state(void);
 int32_t bs_set_launch_at_login(int32_t enabled);
 
+// Headless daemon event loop, Unix socket IPC, and prewarmed settings helper
+void bs_daemon_init(void);
+int32_t bs_daemon_wait(int32_t timeout_ms);
+void bs_daemon_shutdown(void);
+void bs_open_settings_helper(void);
+int32_t bs_ipc_poll_cmd(uint8_t *buf, int32_t cap);
+int32_t bs_ipc_send_cmd(const uint8_t *cmd, int32_t len);
+void bs_settings_init(void);
+int32_t bs_settings_poll_event(void);
+
 #ifdef __cplusplus
 }
 #endif

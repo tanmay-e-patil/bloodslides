@@ -17,6 +17,16 @@
 #import <fcntl.h>
 #import <errno.h>
 #import <mach/mach_time.h>
+#import <mach-o/dyld.h>
+#import <signal.h>
+#import <spawn.h>
+#import <stdatomic.h>
+#import <sys/socket.h>
+#import <sys/stat.h>
+#import <sys/un.h>
+#import <sys/wait.h>
+
+extern char **environ;
 
 static void bs_sleep_until(double target_media_time) {
     double now = CACurrentMediaTime();
@@ -78,9 +88,12 @@ static int32_t g_hotkey_queue[BS_HOTKEY_QUEUE_CAP];
 static int32_t g_queue_head = 0;
 static int32_t g_queue_tail = 0;
 
-// Non-blocking self-pipe for instant event-driven wakeup of Blood ui.app Runner.
+// Non-blocking self-pipe for instant event-driven wakeup of Blood ui.app Runner
+// and native NSApp daemon run loop.
 static int g_wake_pipe[2] = {-1, -1};
 static pthread_once_t g_wake_pipe_once = PTHREAD_ONCE_INIT;
+static bool g_is_daemon_mode = false;
+static atomic_int g_daemon_wake = 0;
 
 static void bs_init_wake_pipe(void) {
     if (pipe(g_wake_pipe) != 0) {
@@ -97,12 +110,28 @@ static void bs_init_wake_pipe(void) {
 
 static void bs_signal_wake(void) {
     pthread_once(&g_wake_pipe_once, bs_init_wake_pipe);
-    if (g_wake_pipe[1] < 0) return;
-    uint8_t byte = 1;
-    ssize_t r;
-    do {
-        r = write(g_wake_pipe[1], &byte, 1);
-    } while (r < 0 && errno == EINTR);
+    if (g_wake_pipe[1] >= 0) {
+        uint8_t byte = 1;
+        ssize_t r;
+        do {
+            r = write(g_wake_pipe[1], &byte, 1);
+        } while (r < 0 && errno == EINTR);
+    }
+    if (g_is_daemon_mode) {
+        int prev = atomic_exchange(&g_daemon_wake, 1);
+        if (prev == 0 && NSApp != nil) {
+            NSEvent *ev = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                             location:NSZeroPoint
+                                        modifierFlags:0
+                                            timestamp:0
+                                         windowNumber:0
+                                              context:nil
+                                              subtype:0x4253
+                                                data1:0
+                                                data2:0];
+            [NSApp postEvent:ev atStart:NO];
+        }
+    }
 }
 
 int32_t bs_wake_fd(void) {
@@ -420,10 +449,29 @@ void bs_raise_controls_window(void) {
     bs_push_hotkey_event(203);
 }
 
+static void bs_prewarm_settings_helper(void);
+static void bs_schedule_prewarm_reap(void);
+
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     (void)menu;
     bs_sync_snapshot_menu_item();
     bs_sync_theme_menu_items();
+}
+
+- (void)menuWillOpen:(NSMenu *)menu {
+    (void)menu;
+    if (g_is_daemon_mode) {
+        // Flush session state and prewarm the settings UI while the user scans the menu (~350-700ms).
+        bs_push_hotkey_event(306);
+        bs_prewarm_settings_helper();
+    }
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    (void)menu;
+    if (g_is_daemon_mode) {
+        bs_schedule_prewarm_reap();
+    }
 }
 
 - (void)onSelectThemeMode:(NSMenuItem *)sender {
@@ -459,7 +507,9 @@ void bs_raise_controls_window(void) {
 - (void)onOpenApp:(id)sender {
     (void)sender;
     bs_push_hotkey_event(301);
-    bs_apply_controls_window_style(YES);
+    if (!g_is_daemon_mode) {
+        bs_apply_controls_window_style(YES);
+    }
 }
 
 - (void)onRestoreAll:(id)sender {
@@ -2750,4 +2800,336 @@ int32_t bs_set_launch_at_login(int32_t enabled) {
         }
         return 0;
     }
+}
+
+// ============================================================================
+// Headless Daemon Event Loop, Unix Socket IPC, and Prewarmed Settings Helper
+// ============================================================================
+
+#define BS_IPC_QUEUE_CAP 32
+#define BS_IPC_CMD_MAX 256
+
+static pthread_mutex_t g_ipc_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_ipc_queue[BS_IPC_QUEUE_CAP][BS_IPC_CMD_MAX];
+static int32_t g_ipc_head = 0;
+static int32_t g_ipc_tail = 0;
+
+static int g_ipc_server_fd = -1;
+static dispatch_source_t g_ipc_accept_src = nil;
+static char g_ipc_sock_path[256] = {0};
+
+static pid_t g_settings_pid = 0;
+static BOOL g_settings_visible = NO;
+static uint64_t g_prewarm_reap_gen = 0;
+static dispatch_source_t g_settings_proc_src = nil;
+
+static atomic_int g_settings_show_req = 0;
+static atomic_int g_settings_quit_req = 0;
+static dispatch_source_t g_sigusr1_src = nil;
+static dispatch_source_t g_sigterm_src = nil;
+static id g_settings_cmd_monitor = nil;
+
+static void bs_get_socket_path(char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    if (home && home[0] != '\0') {
+        snprintf(out, cap, "%s/Library/Caches/com.bloodslides.daemon.sock", home);
+    } else {
+        snprintf(out, cap, "/tmp/bloodslides-%u.sock", (unsigned)getuid());
+    }
+}
+
+static void bs_ipc_push_cmd(const char *cmd, size_t len) {
+    while (len > 0 && (cmd[len - 1] == '\n' || cmd[len - 1] == '\r')) len--;
+    if (len == 0) return;
+    if (len >= BS_IPC_CMD_MAX) len = BS_IPC_CMD_MAX - 1;
+    pthread_mutex_lock(&g_ipc_lock);
+    int32_t next_tail = (g_ipc_tail + 1) % BS_IPC_QUEUE_CAP;
+    if (next_tail != g_ipc_head) {
+        memcpy(g_ipc_queue[g_ipc_tail], cmd, len);
+        g_ipc_queue[g_ipc_tail][len] = '\0';
+        g_ipc_tail = next_tail;
+    }
+    pthread_mutex_unlock(&g_ipc_lock);
+    bs_signal_wake();
+}
+
+int32_t bs_ipc_poll_cmd(uint8_t *buf, int32_t cap) {
+    if (buf == NULL || cap <= 0) return 0;
+    char tmp[BS_IPC_CMD_MAX];
+    int32_t len = 0;
+    pthread_mutex_lock(&g_ipc_lock);
+    if (g_ipc_head != g_ipc_tail) {
+        size_t slen = strlen(g_ipc_queue[g_ipc_head]);
+        if ((int32_t)slen > cap) slen = (size_t)cap;
+        memcpy(tmp, g_ipc_queue[g_ipc_head], slen);
+        len = (int32_t)slen;
+        g_ipc_head = (g_ipc_head + 1) % BS_IPC_QUEUE_CAP;
+    }
+    pthread_mutex_unlock(&g_ipc_lock);
+    if (len > 0) memcpy(buf, tmp, (size_t)len);
+    return len;
+}
+
+int32_t bs_ipc_send_cmd(const uint8_t *cmd, int32_t len) {
+    if (cmd == NULL || len <= 0) return 0;
+    char path[256];
+    bs_get_socket_path(path, sizeof(path));
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strlcpy(addr.sun_path, path, sizeof(addr.sun_path));
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return 0;
+    }
+    (void)write(fd, cmd, (size_t)len);
+    uint8_t nl = '\n';
+    (void)write(fd, &nl, 1);
+    close(fd);
+    return 1;
+}
+
+static void bs_cleanup_dead_helper(void) {
+    if (g_settings_pid <= 0) return;
+    int status = 0;
+    pid_t r = waitpid(g_settings_pid, &status, WNOHANG);
+    if (r == g_settings_pid || (r < 0 && errno == ECHILD)) {
+        g_settings_pid = 0;
+        g_settings_visible = NO;
+        if (g_settings_proc_src != nil) {
+            dispatch_source_cancel(g_settings_proc_src);
+            g_settings_proc_src = nil;
+        }
+    }
+}
+
+static void bs_spawn_settings_helper(BOOL prewarm) {
+    bs_cleanup_dead_helper();
+    g_prewarm_reap_gen++;
+
+    if (g_settings_pid > 0 && kill(g_settings_pid, 0) == 0) {
+        if (!prewarm) {
+            g_settings_visible = YES;
+            kill(g_settings_pid, SIGUSR1);
+        }
+        return;
+    }
+
+    char exe_path[4096];
+    uint32_t exe_size = (uint32_t)sizeof(exe_path);
+    if (_NSGetExecutablePath(exe_path, &exe_size) != 0) return;
+
+    char *argv_prewarm[] = { exe_path, (char *)"--settings", (char *)"--prewarm", NULL };
+    char *argv_show[]    = { exe_path, (char *)"--settings", NULL };
+    char **argv = prewarm ? argv_prewarm : argv_show;
+
+    pid_t pid = 0;
+    int rc = posix_spawn(&pid, exe_path, NULL, NULL, argv, environ);
+    if (rc != 0 || pid <= 0) {
+        os_log_error(OS_LOG_DEFAULT, "Bloodslides failed to spawn settings helper: %d", rc);
+        return;
+    }
+    g_settings_pid = pid;
+    g_settings_visible = !prewarm;
+
+    if (g_settings_proc_src != nil) {
+        dispatch_source_cancel(g_settings_proc_src);
+        g_settings_proc_src = nil;
+    }
+    dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid,
+                                                   DISPATCH_PROC_EXIT, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(src, ^{
+        bs_cleanup_dead_helper();
+    });
+    g_settings_proc_src = src;
+    dispatch_resume(src);
+}
+
+static void bs_prewarm_settings_helper(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        bs_spawn_settings_helper(YES);
+    });
+}
+
+static void bs_schedule_prewarm_reap(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        bs_cleanup_dead_helper();
+        if (g_settings_pid <= 0 || g_settings_visible) return;
+        uint64_t gen = ++g_prewarm_reap_gen;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (gen != g_prewarm_reap_gen) return;
+            bs_cleanup_dead_helper();
+            if (g_settings_pid > 0 && !g_settings_visible) {
+                kill(g_settings_pid, SIGTERM);
+            }
+        });
+    });
+}
+
+void bs_open_settings_helper(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        bs_spawn_settings_helper(NO);
+    });
+}
+
+static void bs_start_ipc_server(void) {
+    bs_get_socket_path(g_ipc_sock_path, sizeof(g_ipc_sock_path));
+    unlink(g_ipc_sock_path);
+
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strlcpy(addr.sun_path, g_ipc_sock_path, sizeof(addr.sun_path));
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) {
+        close(fd);
+        return;
+    }
+    chmod(g_ipc_sock_path, 0600);
+    g_ipc_server_fd = fd;
+
+    dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0,
+                                                   dispatch_get_main_queue());
+    dispatch_source_set_event_handler(src, ^{
+        for (;;) {
+            int cfd = accept(g_ipc_server_fd, NULL, NULL);
+            if (cfd < 0) break;
+            char buf[BS_IPC_CMD_MAX];
+            ssize_t n = read(cfd, buf, sizeof(buf) - 1);
+            close(cfd);
+            if (n > 0) {
+                buf[n] = '\0';
+                bs_ipc_push_cmd(buf, (size_t)n);
+            }
+        }
+    });
+    g_ipc_accept_src = src;
+    dispatch_resume(src);
+}
+
+void bs_daemon_init(void) {
+    @autoreleasepool {
+        g_is_daemon_mode = true;
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
+        bs_start_ipc_server();
+    }
+}
+
+int32_t bs_daemon_wait(int32_t timeout_ms) {
+    @autoreleasepool {
+        if (atomic_exchange(&g_daemon_wake, 0) != 0) {
+            return 1;
+        }
+        NSDate *deadline = (timeout_ms <= 0)
+            ? [NSDate distantPast]
+            : [NSDate dateWithTimeIntervalSinceNow:(double)timeout_ms / 1000.0];
+        for (;;) {
+            NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                             untilDate:deadline
+                                                inMode:NSDefaultRunLoopMode
+                                               dequeue:YES];
+            if (ev != nil) {
+                if (!(ev.type == NSEventTypeApplicationDefined && ev.subtype == 0x4253)) {
+                    [NSApp sendEvent:ev];
+                }
+                if (atomic_exchange(&g_daemon_wake, 0) != 0) {
+                    return 1;
+                }
+                // Drain any remaining queued events immediately without blocking.
+                deadline = [NSDate distantPast];
+                continue;
+            }
+            if (atomic_exchange(&g_daemon_wake, 0) != 0) {
+                return 1;
+            }
+            return 0;
+        }
+    }
+}
+
+void bs_daemon_shutdown(void) {
+    g_prewarm_reap_gen++;
+    if (g_settings_proc_src != nil) {
+        dispatch_source_cancel(g_settings_proc_src);
+        g_settings_proc_src = nil;
+    }
+    if (g_settings_pid > 0) {
+        kill(g_settings_pid, SIGTERM);
+        int status = 0;
+        (void)waitpid(g_settings_pid, &status, WNOHANG);
+        g_settings_pid = 0;
+        g_settings_visible = NO;
+    }
+    if (g_ipc_accept_src != nil) {
+        dispatch_source_cancel(g_ipc_accept_src);
+        g_ipc_accept_src = nil;
+    }
+    if (g_ipc_server_fd >= 0) {
+        close(g_ipc_server_fd);
+        g_ipc_server_fd = -1;
+    }
+    if (g_ipc_sock_path[0] != '\0') {
+        unlink(g_ipc_sock_path);
+        g_ipc_sock_path[0] = '\0';
+    }
+}
+
+void bs_settings_init(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        signal(SIGUSR1, SIG_IGN);
+        signal(SIGTERM, SIG_IGN);
+
+        if (g_sigusr1_src == nil) {
+            dispatch_source_t s1 = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0,
+                                                          dispatch_get_main_queue());
+            dispatch_source_set_event_handler(s1, ^{
+                atomic_store(&g_settings_show_req, 1);
+                bs_signal_wake();
+            });
+            g_sigusr1_src = s1;
+            dispatch_resume(s1);
+        }
+        if (g_sigterm_src == nil) {
+            dispatch_source_t st = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0,
+                                                          dispatch_get_main_queue());
+            dispatch_source_set_event_handler(st, ^{
+                atomic_store(&g_settings_quit_req, 1);
+                bs_signal_wake();
+            });
+            g_sigterm_src = st;
+            dispatch_resume(st);
+        }
+        if (g_settings_cmd_monitor == nil) {
+            g_settings_cmd_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                handler:^NSEvent *(NSEvent *event) {
+                    if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) != NSEventModifierFlagCommand)
+                        return event;
+                    if ([event.charactersIgnoringModifiers isEqual:@"w"] ||
+                        [event.charactersIgnoringModifiers isEqual:@"q"]) {
+                        atomic_store(&g_settings_quit_req, 1);
+                        bs_signal_wake();
+                        return nil;
+                    }
+                    return event;
+                }];
+        }
+    }
+}
+
+int32_t bs_settings_poll_event(void) {
+    if (atomic_exchange(&g_settings_quit_req, 0) != 0) return 2;
+    if (atomic_exchange(&g_settings_show_req, 0) != 0) return 1;
+    return 0;
 }

@@ -80,6 +80,14 @@ pub extern service MacWm {
     fn local_hour() -> i32 = "bs_local_hour"
     fn launch_at_login_state() -> i32 = "bs_launch_at_login_state"
     fn set_launch_at_login(enabled: i32) -> i32 = "bs_set_launch_at_login"
+    fn daemon_init() = "bs_daemon_init"
+    fn daemon_wait(timeout_ms: i32) -> i32 = "bs_daemon_wait"
+    fn daemon_shutdown() = "bs_daemon_shutdown"
+    fn open_settings_helper() = "bs_open_settings_helper"
+    fn ipc_poll_cmd(@ptr mut buf: [u8], cap: i32) -> i32 = "bs_ipc_poll_cmd"
+    fn ipc_send_cmd(@ptr cmd: [u8], len: i32) -> i32 = "bs_ipc_send_cmd"
+    fn settings_init() = "bs_settings_init"
+    fn settings_poll_event() -> i32 = "bs_settings_poll_event"
 }
 
 pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
