@@ -86,7 +86,7 @@ priv struct HexStyles {
     sidebar: ui.StyleId
     main_pane: ui.StyleId
     brand_title: ui.StyleId
-    brand_sub: ui.StyleId
+    brand_mark: ui.StyleId
     pane_title: ui.StyleId
     pane_sub: ui.StyleId
     section_lbl: ui.StyleId
@@ -137,10 +137,7 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
                 color: .Some(ink_hi),
                 font: ui.Font { size_pt: 14.0, face: ui.FACE_SEMIBOLD },
             }),
-            brand_sub: v.style(ui.Style {
-                color: .Some(ink_lo),
-                font: ui.Font { size_pt: 11.0, face: ui.FACE_MONO },
-            }),
+            brand_mark: v.style(ui.Style { bg: .Some(ink_hi), radius: 2.5 }),
             pane_title: v.style(ui.Style {
                 color: .Some(ink_hi),
                 font: ui.Font { size_pt: 18.0, face: ui.FACE_SEMIBOLD },
@@ -374,10 +371,7 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
             color: .Some(accent_text),
             font: ui.Font { size_pt: 14.0, face: ui.FACE_SEMIBOLD },
         }),
-        brand_sub: v.style(ui.Style {
-            color: .Some(ink_lo),
-            font: ui.Font { size_pt: 11.0, face: ui.FACE_MONO },
-        }),
+        brand_mark: v.style(ui.Style { bg: .Some(accent_text), radius: 2.5 }),
         pane_title: v.style(ui.Style {
             color: .Some(ink_hi),
             font: ui.Font { size_pt: 18.0, face: ui.FACE_SEMIBOLD },
@@ -1492,7 +1486,15 @@ priv fn draw_binding_shortcut_row(
 
 priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     v.col("sidebar", ui.Box { w: .Fixed(208.0), h: .Fill, gap: 14.0, style: st.sidebar }) { mut v =>
-        v.text_box("brand_name", "bloodslides", .Hug, .Hug, st.brand_title)
+        v.row("brand", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            // The three stacked slides from assets/icon.svg, sized for the wordmark.
+            v.col("brand_mark", ui.Box { w: .Fixed(20.0), gap: 1.5, align: .Center }) { mut v =>
+                v.col("back", ui.Box { w: .Fixed(12.0), h: .Fixed(1.5), style: st.brand_mark }) { mut _v => }
+                v.col("middle", ui.Box { w: .Fixed(16.0), h: .Fixed(2.0), style: st.brand_mark }) { mut _v => }
+                v.col("front", ui.Box { w: .Fixed(20.0), h: .Fixed(9.0), style: st.brand_mark }) { mut _v => }
+            }
+            v.text_box("brand_name", "bloodslides", .Hug, .Hug, st.brand_title)
+        }
 
         ui.kit.divider_h(mut v, "side_div1", .Dark)
 
