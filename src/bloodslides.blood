@@ -37,6 +37,8 @@ pub enum Msg {
     ToggleRuleFloat
     AddRule
     DeleteRule { idx: u64 }
+    DeleteAppPref { idx: u64 }
+    ClearAppPrefs
     SaveConfig
     SetThemeMode { mode: str }
     SetBloodSchedule { start_hour: i64, end_hour: i64 }
@@ -1073,6 +1075,20 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 persist_config(mut s)
             }
         }
+        Msg.DeleteAppPref { idx } => {
+            if bloodslides.engine.remove_app_pref(mut s.eng, idx) {
+                persist_session(s)
+                s.session_dirty = false
+                s.status_msg = "forgot remembered app workspace"
+            }
+        }
+        Msg.ClearAppPrefs => {
+            if bloodslides.engine.clear_app_prefs(mut s.eng) {
+                persist_session(s)
+                s.session_dirty = false
+                s.status_msg = "cleared remembered app workspaces"
+            }
+        }
         Msg.SaveConfig => {
             persist_config(mut s)
         }
@@ -1393,6 +1409,7 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     }
 
     v.col("list_card", ui.Box { gap: 8.0, style: st.card }) { mut v =>
+        v.text_box("lbl", "RULES", .Hug, .Hug, st.section_lbl)
         if s.cfg.rules.is_empty() {
             v.text_box("empty_r", "No rules", .Hug, .Hug, st.text_secondary)
         } else {
@@ -1408,6 +1425,49 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
                             }
                         }
                         v.button_styled("del", "Remove", st.btn_danger, Msg.DeleteRule { idx: i })
+                    }
+                }
+            }
+        }
+    }
+
+    let visible_prefs: Vec<u64> = []
+    for i in 0..s.eng.app_prefs.len() {
+        if !bloodslides.engine.has_matching_rule(s.eng.app_prefs[i].app_name, s.cfg.rules) {
+            visible_prefs.push(i)
+        }
+    }
+
+    v.col("prefs_card", ui.Box { gap: 8.0, style: st.card }) { mut v =>
+        v.row("prefs_hdr", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text_box("lbl", "REMEMBERED APPS", .Hug, .Hug, st.section_lbl)
+            if !visible_prefs.is_empty() {
+                v.button_styled("clear_prefs", "Clear All", st.btn_ghost, Msg.ClearAppPrefs)
+            }
+        }
+        v.text_box(
+            "prefs_sub",
+            "Apps remembered from moving or floating a window. They open in these slides until forgotten.",
+            .Hug,
+            .Hug,
+            st.text_secondary,
+        )
+        if visible_prefs.is_empty() {
+            v.text_box("empty_p", "No remembered apps", .Hug, .Hug, st.text_secondary)
+        } else {
+            v.col("prefs_col", ui.Box { gap: 6.0 }) { mut v =>
+                for j in 0..visible_prefs.len() {
+                    let idx = visible_prefs[j]
+                    let flt_txt = if s.eng.app_prefs[idx].floating { "Float" } else { "" }
+                    v.row("pref_$idx", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween, style: st.row_item }) { mut v =>
+                        v.row("p_left", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.text_box("app", s.eng.app_prefs[idx].app_name, .Hug, .Hug, st.text_primary)
+                            draw_pill(mut v, "ws", "Slide ${s.eng.app_prefs[idx].workspace}", st.keycap_box, st.keycap_txt)
+                            if !flt_txt.is_empty() {
+                                v.text_box("flt", flt_txt, .Hug, .Hug, st.text_secondary)
+                            }
+                        }
+                        v.button_styled("del", "Forget", st.btn_danger, Msg.DeleteAppPref { idx: idx })
                     }
                 }
             }

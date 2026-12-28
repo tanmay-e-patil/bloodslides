@@ -168,6 +168,36 @@ priv fn match_app_pref(app_name: str, prefs: Vec<bloodslides.config.AppWorkspace
     .None
 }
 
+pub fn has_matching_rule(app_name: str, rules: Vec<bloodslides.config.AppRule>) -> bool {
+    match_rule(app_name, rules) is .Some(_)
+}
+
+pub fn remove_app_pref(mut eng: WmEngine, idx: u64) -> bool {
+    if idx >= eng.app_prefs.len() {
+        return false
+    }
+    let kept: Vec<bloodslides.config.AppWorkspacePref> = []
+    for i in 0..eng.app_prefs.len() {
+        if i != idx {
+            kept.push(bloodslides.config.AppWorkspacePref {
+                app_name: eng.app_prefs[i].app_name.clone(),
+                workspace: eng.app_prefs[i].workspace,
+                floating: eng.app_prefs[i].floating,
+            })
+        }
+    }
+    eng.app_prefs = move kept
+    true
+}
+
+pub fn clear_app_prefs(mut eng: WmEngine) -> bool {
+    if eng.app_prefs.is_empty() {
+        return false
+    }
+    eng.app_prefs.clear()
+    true
+}
+
 priv fn remember_app_pref(mut eng: WmEngine, app_name: str, ws: u64, floating: bool) {
     let target = app_name.trim()
     if target.is_empty() {

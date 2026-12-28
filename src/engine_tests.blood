@@ -704,3 +704,30 @@ test "wm_config_json_backward_compatible_without_shortcuts" {
     assert decoded.shortcuts.next_slide.key == "Right"
     assert decoded.shortcuts.prev_slide.key == "Left"
 }
+
+test "app_pref_removal_and_rule_matching" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "T3 Code", workspace: 3, floating: false },
+    ]
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "T3 Code (Beta)", "Chat", true),
+        make_snap(20, "Finder", "Home", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, rules)
+    let _ = move_window_to_workspace(mut eng, 10, 4)
+    let _ = move_window_to_workspace(mut eng, 20, 3)
+
+    assert eng.app_prefs.len() == 2
+    assert has_matching_rule("T3 Code (Beta)", rules)
+    assert !has_matching_rule("Finder", rules)
+
+    assert !remove_app_pref(mut eng, 99)
+    assert remove_app_pref(mut eng, 1)
+    assert eng.app_prefs.len() == 1
+    assert eng.app_prefs[0].app_name == "T3 Code (Beta)"
+
+    assert clear_app_prefs(mut eng)
+    assert eng.app_prefs.is_empty()
+    assert !clear_app_prefs(mut eng)
+}
