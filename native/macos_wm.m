@@ -1,5 +1,6 @@
 #import "macos_wm.h"
 #import "anim.h"
+#import "slide_audio.h"
 #import "swipe.h"
 #import <dlfcn.h>
 
@@ -320,8 +321,6 @@ static BSMenuTarget *g_menu_target = nil;
 static NSMenuItem *g_ws_menu_items[9] = {0};
 static int32_t g_last_menubar_ws = -1;
 static int32_t g_last_menubar_mask = -1;
-static NSSound *g_slide_sound;
-static BOOL g_slide_muted = NO;
 
 typedef struct {
     uint64_t handle;
@@ -1753,7 +1752,9 @@ static int bs_contact_frame(void *device, BSContact *contacts, int count, double
     if (g_devices) {
         CFIndex i = CFArrayGetFirstIndexOfValue(g_devices, CFRangeMake(0, CFArrayGetCount(g_devices)), device);
         if (i != kCFNotFound) {
+            bool tracking = g_swipes[i].tracking;
             int code = bs_swipe_frame(&g_swipes[i], contacts, count, now);
+            if (!tracking && g_swipes[i].tracking) bs_request_slide_audio(NO);
             if (code) bs_push_hotkey_event(code);
         }
     }
@@ -1807,6 +1808,16 @@ static void bs_stop_swipes(void) {
     CFRelease(devices);
 }
 
+static id g_global_option_monitor;
+static id g_local_option_monitor;
+
+static void bs_option_changed(NSEvent *event) {
+    if ((event.keyCode == kVK_Option || event.keyCode == kVK_RightOption) &&
+        (event.modifierFlags & NSEventModifierFlagOption)) {
+        bs_request_slide_audio(NO);
+    }
+}
+
 int32_t bs_register_hotkeys(void) {
     if (g_hotkeys_registered) {
         return g_hotkey_ref_count;
@@ -1843,6 +1854,13 @@ int32_t bs_register_hotkeys(void) {
     // Option + Tab -> switch to previous workspace
     bs_add_hotkey(kVK_Tab, optionKey, 208);
 
+    g_global_option_monitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
+        handler:^(NSEvent *event) { bs_option_changed(event); }];
+    g_local_option_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
+        handler:^NSEvent *(NSEvent *event) {
+            bs_option_changed(event);
+            return event;
+        }];
     bs_start_swipes();
     g_hotkeys_registered = 1;
     if (!g_exit_hooks_installed) {
@@ -1913,8 +1931,12 @@ int32_t bs_poll_hotkey(void) {
 }
 
 void bs_unregister_hotkeys(void) {
-    bs_stop_animations_sync();
+    if (g_global_option_monitor) [NSEvent removeMonitor:g_global_option_monitor];
+    if (g_local_option_monitor) [NSEvent removeMonitor:g_local_option_monitor];
+    g_global_option_monitor = g_local_option_monitor = nil;
     bs_stop_swipes();
+    bs_stop_slide_audio();
+    bs_stop_animations_sync();
     bs_stop_launch_probe();
     bs_unobserve_all();
     bs_restore_all_parked();
@@ -1942,8 +1964,6 @@ void bs_unregister_hotkeys(void) {
         g_status_item = nil;
         g_menu_target = nil;
         g_last_menubar_ws = -1;
-        [g_slide_sound stop];
-        g_slide_sound = nil;
         g_last_menubar_mask = -1;
         for (int i = 0; i < 9; i++) {
             g_ws_menu_items[i] = nil;
@@ -2043,10 +2063,8 @@ int32_t bs_local_hour(void) {
 }
 
 void bs_set_slide_muted(int32_t muted) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        g_slide_muted = muted != 0;
-        if (g_slide_muted) [g_slide_sound stop];
-    });
+    g_slide_muted = muted != 0;
+    if (g_slide_muted) bs_stop_slide_audio();
 }
 
 void bs_set_theme(int32_t is_hex, int32_t mode_code) {
@@ -2070,6 +2088,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
         return;
     }
     BOOL switched = g_last_menubar_ws > 0 && active_ws != g_last_menubar_ws;
+    if (switched) bs_request_slide_audio(YES);
     g_last_menubar_ws = active_ws;
     g_last_menubar_mask = occupied_mask;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -2077,15 +2096,6 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
             if (g_status_item == nil) {
                 // The UI host can promote the app to a regular Dock application.
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-                NSBundle *bundle = NSBundle.mainBundle;
-                NSURL *soundURL = [bundle URLForResource:@"slide" withExtension:@"wav"];
-                if (!soundURL) {
-                    // Standalone builds run beside the assets directory.
-                    soundURL = [bundle.executableURL.URLByDeletingLastPathComponent
-                        URLByAppendingPathComponent:@"assets/slide.wav"];
-                }
-                g_slide_sound = [[NSSound alloc] initWithContentsOfURL:soundURL byReference:NO];
-                g_slide_sound.volume = 0.55f;
                 g_menu_target = [[BSMenuTarget alloc] init];
                 g_status_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
 
@@ -2185,11 +2195,6 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                             captureAllowed, bs_snapshot_animations_enabled());
                 bs_sync_snapshot_menu_item();
 
-            }
-
-            if (switched && !g_slide_muted) {
-                [g_slide_sound stop];
-                [g_slide_sound play];
             }
 
             if (g_status_item.button != nil) {
