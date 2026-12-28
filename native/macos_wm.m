@@ -47,14 +47,28 @@ typedef struct {
 
 #define BS_MAX_WINDOWS 256
 #define BS_HOTKEY_QUEUE_CAP 64
-#define BS_MAX_HOTKEYS 32
+#define BS_MAX_HOTKEYS 48
 
 static BSWindowEntry g_windows[BS_MAX_WINDOWS];
 static int32_t g_window_count = 0;
 
-static EventHotKeyRef g_hotkey_refs[BS_MAX_HOTKEYS];
-static int32_t g_hotkey_ref_count = 0;
-static EventHandlerRef g_hotkey_handler_ref = NULL;
+typedef struct {
+    uint32_t event_id;
+    uint32_t keycode;
+    uint32_t mod_mask;
+} BSShortcutEntry;
+
+static pthread_mutex_t g_shortcut_lock = PTHREAD_MUTEX_INITIALIZER;
+static BSShortcutEntry g_shortcuts[BS_MAX_HOTKEYS];
+static int32_t g_shortcut_count = 0;
+static uint32_t g_slide_mod_mask = 2u;
+
+static pthread_mutex_t g_tap_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_tap_cond = PTHREAD_COND_INITIALIZER;
+static CFMachPortRef g_event_tap = NULL;
+static CFRunLoopRef g_tap_runloop = NULL;
+static pthread_t g_tap_thread;
+static int32_t g_tap_running = 0;
 static int32_t g_hotkeys_registered = 0;
 
 static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1708,32 +1722,152 @@ void bs_restore_all_parked(void) {
     }
 }
 
-static OSStatus bs_hotkey_callback(EventHandlerCallRef next_handler, EventRef event, void *user_data) {
-    (void)next_handler;
-    (void)user_data;
-    EventHotKeyID hk_id;
-    OSStatus status = GetEventParameter(
-        event,
-        kEventParamDirectObject,
-        typeEventHotKeyID,
-        NULL,
-        sizeof(hk_id),
-        NULL,
-        &hk_id
-    );
-    if (status == noErr && hk_id.signature == 'BLDS') {
-        bs_push_hotkey_event((int32_t)hk_id.id);
-    }
-    return noErr;
+static uint32_t bs_cgevent_mod_mask(CGEventFlags flags) {
+    uint32_t out = 0;
+    if (flags & kCGEventFlagMaskControl)   out |= 1u;
+    if (flags & kCGEventFlagMaskAlternate) out |= 2u;
+    if (flags & kCGEventFlagMaskShift)     out |= 4u;
+    if (flags & kCGEventFlagMaskCommand)   out |= 8u;
+    return out;
 }
 
-static void bs_add_hotkey(uint32_t keycode, uint32_t modifiers, uint32_t event_id) {
-    if (g_hotkey_ref_count >= BS_MAX_HOTKEYS) return;
-    EventHotKeyID hk_id = { .signature = 'BLDS', .id = event_id };
-    EventHotKeyRef ref = NULL;
-    OSStatus st = RegisterEventHotKey(keycode, modifiers, hk_id, GetApplicationEventTarget(), 0, &ref);
-    if (st == noErr && ref != NULL) {
-        g_hotkey_refs[g_hotkey_ref_count++] = ref;
+static CGEventRef bs_event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
+    (void)proxy;
+    (void)refcon;
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (g_event_tap != NULL) {
+            CGEventTapEnable(g_event_tap, true);
+        }
+        return event;
+    }
+    if (type == kCGEventFlagsChanged) {
+        uint32_t kc = (uint32_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+        uint32_t mods = bs_cgevent_mod_mask(CGEventGetFlags(event));
+        pthread_mutex_lock(&g_shortcut_lock);
+        uint32_t slide_mask = g_slide_mod_mask;
+        pthread_mutex_unlock(&g_shortcut_lock);
+        bool hit = false;
+        if ((slide_mask & 1u) && (kc == kVK_Control || kc == kVK_RightControl) && (mods & 1u)) hit = true;
+        if ((slide_mask & 2u) && (kc == kVK_Option || kc == kVK_RightOption) && (mods & 2u)) hit = true;
+        if ((slide_mask & 4u) && (kc == kVK_Shift || kc == kVK_RightShift) && (mods & 4u)) hit = true;
+        if ((slide_mask & 8u) && (kc == kVK_Command || kc == kVK_RightCommand) && (mods & 8u)) hit = true;
+        if (hit) {
+            bs_request_slide_audio(NO);
+        }
+        return event;
+    }
+    if (type != kCGEventKeyDown) {
+        return event;
+    }
+
+    uint32_t mods = bs_cgevent_mod_mask(CGEventGetFlags(event));
+    if (mods == 0) {
+        return event;
+    }
+    uint32_t kc = (uint32_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    uint32_t matched_id = 0;
+
+    pthread_mutex_lock(&g_shortcut_lock);
+    for (int32_t i = 0; i < g_shortcut_count; i++) {
+        if (g_shortcuts[i].keycode == kc && g_shortcuts[i].mod_mask == mods) {
+            matched_id = g_shortcuts[i].event_id;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_shortcut_lock);
+
+    if (matched_id != 0) {
+        int64_t autorepeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat);
+        if (autorepeat == 0) {
+            bs_push_hotkey_event((int32_t)matched_id);
+        }
+        return NULL;
+    }
+    return event;
+}
+
+static void *bs_tap_thread_main(void *arg) {
+    CFMachPortRef tap = (CFMachPortRef)arg;
+    CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0);
+    CFRunLoopRef rl = CFRunLoopGetCurrent();
+    CFRunLoopAddSource(rl, source, kCFRunLoopCommonModes);
+    CGEventTapEnable(tap, true);
+
+    pthread_mutex_lock(&g_tap_lock);
+    g_tap_runloop = (CFRunLoopRef)CFRetain(rl);
+    pthread_cond_signal(&g_tap_cond);
+    pthread_mutex_unlock(&g_tap_lock);
+
+    CFRunLoopRun();
+
+    CFRunLoopRemoveSource(rl, source, kCFRunLoopCommonModes);
+    CFRelease(source);
+    return NULL;
+}
+
+static int32_t bs_start_event_tap(void) {
+    pthread_mutex_lock(&g_tap_lock);
+    if (g_tap_running) {
+        pthread_mutex_unlock(&g_tap_lock);
+        return 1;
+    }
+    CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged);
+    CFMachPortRef tap = CGEventTapCreate(
+        kCGSessionEventTap,
+        kCGHeadInsertEventTap,
+        kCGEventTapOptionDefault,
+        mask,
+        bs_event_tap_callback,
+        NULL
+    );
+    if (tap == NULL) {
+        pthread_mutex_unlock(&g_tap_lock);
+        return 0;
+    }
+    g_event_tap = tap;
+    g_tap_runloop = NULL;
+    if (pthread_create(&g_tap_thread, NULL, bs_tap_thread_main, (void *)tap) != 0) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        g_event_tap = NULL;
+        pthread_mutex_unlock(&g_tap_lock);
+        return 0;
+    }
+    while (g_tap_runloop == NULL) {
+        pthread_cond_wait(&g_tap_cond, &g_tap_lock);
+    }
+    g_tap_running = 1;
+    pthread_mutex_unlock(&g_tap_lock);
+    return 1;
+}
+
+static void bs_stop_event_tap(void) {
+    pthread_mutex_lock(&g_tap_lock);
+    if (!g_tap_running) {
+        pthread_mutex_unlock(&g_tap_lock);
+        return;
+    }
+    CFRunLoopRef rl = g_tap_runloop;
+    CFMachPortRef tap = g_event_tap;
+    pthread_t th = g_tap_thread;
+    g_tap_running = 0;
+    g_tap_runloop = NULL;
+    g_event_tap = NULL;
+    pthread_mutex_unlock(&g_tap_lock);
+
+    if (tap != NULL) {
+        CGEventTapEnable(tap, false);
+    }
+    if (rl != NULL) {
+        CFRunLoopStop(rl);
+    }
+    pthread_join(th, NULL);
+    if (rl != NULL) {
+        CFRelease(rl);
+    }
+    if (tap != NULL) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
     }
 }
 
@@ -1808,60 +1942,93 @@ static void bs_stop_swipes(void) {
     CFRelease(devices);
 }
 
-static id g_global_option_monitor;
-static id g_local_option_monitor;
+static int32_t g_swipes_enabled = 0;
 
-static void bs_option_changed(NSEvent *event) {
-    if ((event.keyCode == kVK_Option || event.keyCode == kVK_RightOption) &&
-        (event.modifierFlags & NSEventModifierFlagOption)) {
-        bs_request_slide_audio(NO);
+void bs_clear_hotkeys(void) {
+    pthread_mutex_lock(&g_shortcut_lock);
+    g_shortcut_count = 0;
+    pthread_mutex_unlock(&g_shortcut_lock);
+}
+
+int32_t bs_bind_hotkey(uint32_t event_id, uint32_t keycode, uint32_t mod_mask) {
+    uint32_t clean_mods = mod_mask & 15u;
+    if (clean_mods == 0) return 0;
+    bs_start_event_tap();
+    pthread_mutex_lock(&g_shortcut_lock);
+    int32_t ok = 0;
+    if (g_shortcut_count < BS_MAX_HOTKEYS) {
+        g_shortcuts[g_shortcut_count++] = (BSShortcutEntry){
+            .event_id = event_id,
+            .keycode = keycode,
+            .mod_mask = clean_mods,
+        };
+        ok = 1;
     }
+    pthread_mutex_unlock(&g_shortcut_lock);
+    return ok;
+}
+
+void bs_set_slide_modifier_mask(uint32_t mod_mask) {
+    pthread_mutex_lock(&g_shortcut_lock);
+    g_slide_mod_mask = (mod_mask & 15u) ? (mod_mask & 15u) : 2u;
+    pthread_mutex_unlock(&g_shortcut_lock);
+}
+
+void bs_set_trackpad_swipe_enabled(int32_t enabled) {
+    int32_t want = enabled ? 1 : 0;
+    if (want == g_swipes_enabled) return;
+    if (want) {
+        bs_start_swipes();
+    } else {
+        bs_stop_swipes();
+    }
+    g_swipes_enabled = want;
+}
+
+static int32_t bs_read_pref_int(CFStringRef domain, CFStringRef key) {
+    CFPropertyListRef val = CFPreferencesCopyAppValue(key, domain);
+    if (!val) return 0;
+    int32_t out = 0;
+    if (CFGetTypeID(val) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)val, kCFNumberSInt32Type, &out);
+    } else if (CFGetTypeID(val) == CFBooleanGetTypeID()) {
+        out = CFBooleanGetValue((CFBooleanRef)val) ? 1 : 0;
+    }
+    CFRelease(val);
+    return out;
+}
+
+int32_t bs_trackpad_conflict_state(void) {
+    CFStringRef domains[2] = {
+        CFSTR("com.apple.AppleMultitouchTrackpad"),
+        CFSTR("com.apple.driver.AppleBluetoothMultitouch.trackpad")
+    };
+    int32_t flags = 0;
+    for (int i = 0; i < 2; i++) {
+        CFPreferencesAppSynchronize(domains[i]);
+        int32_t horiz = bs_read_pref_int(domains[i], CFSTR("TrackpadThreeFingerHorizSwipeGesture"));
+        if (horiz == 2) flags |= 1; // Swipe between full-screen apps / Spaces
+        if (horiz == 1) flags |= 2; // Swipe between pages
+        int32_t drag = bs_read_pref_int(domains[i], CFSTR("TrackpadThreeFingerDrag"));
+        if (drag == 1) flags |= 4;  // Three-finger drag
+    }
+    return flags;
+}
+
+void bs_open_trackpad_settings(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Trackpad-Settings.extension"];
+        if (url != nil) {
+            [[NSWorkspace sharedWorkspace] openURL:url];
+        }
+    });
 }
 
 int32_t bs_register_hotkeys(void) {
+    bs_start_event_tap();
     if (g_hotkeys_registered) {
-        return g_hotkey_ref_count;
+        return g_shortcut_count;
     }
-    EventTypeSpec spec = { .eventClass = kEventClassKeyboard, .eventKind = kEventHotKeyPressed };
-    OSStatus st = InstallApplicationEventHandler(&bs_hotkey_callback, 1, &spec, NULL, &g_hotkey_handler_ref);
-    if (st != noErr) {
-        return -1;
-    }
-
-    const uint32_t num_keys[9] = {
-        kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3,
-        kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6,
-        kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9
-    };
-
-    // Option + 1..9 -> switch workspace 1..9
-    for (uint32_t i = 0; i < 9; i++) {
-        bs_add_hotkey(num_keys[i], optionKey, i + 1);
-    }
-    // Option + Shift + 1..9 -> move focused window to workspace 1..9
-    for (uint32_t i = 0; i < 9; i++) {
-        bs_add_hotkey(num_keys[i], optionKey | shiftKey, 101 + i);
-    }
-    // Option + J / K -> cycle next / prev window in active workspace (Monocle cycling)
-    bs_add_hotkey(kVK_ANSI_J, optionKey, 201);
-    bs_add_hotkey(kVK_ANSI_K, optionKey, 202);
-    // Option + M -> toggle Monocle <-> Split-Tile layout
-    bs_add_hotkey(kVK_ANSI_M, optionKey, 203);
-    // Option + F -> toggle focused window Floating <-> Managed
-    bs_add_hotkey(kVK_ANSI_F, optionKey, 204);
-    // Option + R -> refresh & re-apply layout
-    bs_add_hotkey(kVK_ANSI_R, optionKey, 205);
-    // Option + Tab -> switch to previous workspace
-    bs_add_hotkey(kVK_Tab, optionKey, 208);
-
-    g_global_option_monitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
-        handler:^(NSEvent *event) { bs_option_changed(event); }];
-    g_local_option_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
-        handler:^NSEvent *(NSEvent *event) {
-            bs_option_changed(event);
-            return event;
-        }];
-    bs_start_swipes();
     g_hotkeys_registered = 1;
     if (!g_exit_hooks_installed) {
         g_exit_hooks_installed = 1;
@@ -1916,7 +2083,7 @@ int32_t bs_register_hotkeys(void) {
                         bs_restore_all_parked();
                     }];
     }
-    return g_hotkey_ref_count;
+    return g_shortcut_count;
 }
 
 int32_t bs_poll_hotkey(void) {
@@ -1931,26 +2098,14 @@ int32_t bs_poll_hotkey(void) {
 }
 
 void bs_unregister_hotkeys(void) {
-    if (g_global_option_monitor) [NSEvent removeMonitor:g_global_option_monitor];
-    if (g_local_option_monitor) [NSEvent removeMonitor:g_local_option_monitor];
-    g_global_option_monitor = g_local_option_monitor = nil;
-    bs_stop_swipes();
+    bs_stop_event_tap();
+    bs_set_trackpad_swipe_enabled(0);
     bs_stop_slide_audio();
     bs_stop_animations_sync();
     bs_stop_launch_probe();
     bs_unobserve_all();
     bs_restore_all_parked();
-    for (int32_t i = 0; i < g_hotkey_ref_count; i++) {
-        if (g_hotkey_refs[i] != NULL) {
-            UnregisterEventHotKey(g_hotkey_refs[i]);
-            g_hotkey_refs[i] = NULL;
-        }
-    }
-    g_hotkey_ref_count = 0;
-    if (g_hotkey_handler_ref != NULL) {
-        RemoveEventHandler(g_hotkey_handler_ref);
-        g_hotkey_handler_ref = NULL;
-    }
+    bs_clear_hotkeys();
     g_hotkeys_registered = 0;
     if (g_hud_panel != nil) {
         [g_hud_panel orderOut:nil];

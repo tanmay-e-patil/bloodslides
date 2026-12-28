@@ -650,3 +650,57 @@ test "activating_parked_floating_window_unparks_and_switches_to_its_workspace" {
     assert ops[1] == WindowOp.Focus { id: 10 }
     assert ops[2] == WindowOp.Park { id: 20 }
 }
+
+test "shortcut_defaults_formatting_and_keycodes" {
+    let sc = bloodslides.config.ShortcutsConfig {}
+    assert sc.trackpad_swipe
+    assert bloodslides.config.shortcut_conflicts(sc).is_empty()
+    assert bloodslides.config.format_range_shortcut(sc.switch_slide_mods) == "⌥ 1–9"
+    assert bloodslides.config.format_range_shortcut(sc.move_window_mods) == "⌥ ⇧ 1–9"
+    assert bloodslides.config.format_shortcut(sc.next_slide) == "⌥ →"
+    assert bloodslides.config.format_shortcut(sc.prev_slide) == "⌥ ←"
+    assert bloodslides.config.format_shortcut(sc.previous_slide) == "⌥ Tab"
+    assert bloodslides.config.key_to_keycode("Left") == 123
+    assert bloodslides.config.key_to_keycode("Right") == 124
+    assert bloodslides.config.key_to_keycode("Tab") == 48
+    assert bloodslides.config.key_to_keycode("J") == 38
+    assert bloodslides.config.key_to_keycode("M") == 46
+}
+
+test "shortcut_modifier_toggle_and_key_step" {
+    // Cannot turn off the last active modifier
+    assert bloodslides.config.toggle_modifier(bloodslides.config.MOD_OPTION, bloodslides.config.MOD_OPTION) == bloodslides.config.MOD_OPTION
+    // Can add and remove another modifier
+    let opt_ctrl = bloodslides.config.toggle_modifier(bloodslides.config.MOD_OPTION, bloodslides.config.MOD_CONTROL)
+    assert opt_ctrl == (bloodslides.config.MOD_OPTION | bloodslides.config.MOD_CONTROL)
+    assert bloodslides.config.toggle_modifier(opt_ctrl, bloodslides.config.MOD_OPTION) == bloodslides.config.MOD_CONTROL
+
+    assert bloodslides.config.step_key("Left", 1) == "Right"
+    assert bloodslides.config.step_key("Left", -1) == "Z"
+    assert bloodslides.config.step_key("Z", 1) == "Left"
+}
+
+test "shortcut_conflicts_detect_duplicates_and_reserved" {
+    let sc = bloodslides.config.ShortcutsConfig {}
+    sc.move_window_mods = sc.switch_slide_mods
+    assert !bloodslides.config.shortcut_conflicts(sc).is_empty()
+
+    let sc2 = bloodslides.config.ShortcutsConfig {}
+    sc2.toggle_float = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_OPTION, key: "M" }
+    assert !bloodslides.config.shortcut_conflicts(sc2).is_empty()
+
+    let sc3 = bloodslides.config.ShortcutsConfig {}
+    sc3.refresh_layout = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_COMMAND, key: "Q" }
+    assert bloodslides.config.is_reserved_shortcut(sc3.refresh_layout)
+    assert !bloodslides.config.shortcut_conflicts(sc3).is_empty()
+}
+
+test "wm_config_json_backward_compatible_without_shortcuts" {
+    let legacy = "{\"default_monocle\":true,\"mute_slide_sound\":false}"
+    let decoded = try { std.json.decode<bloodslides.config.WmConfig>(legacy)? } catch {
+        std.json.Bad { .. } => bloodslides.config.default_config(),
+    }
+    assert decoded.shortcuts.trackpad_swipe
+    assert decoded.shortcuts.next_slide.key == "Right"
+    assert decoded.shortcuts.prev_slide.key == "Left"
+}

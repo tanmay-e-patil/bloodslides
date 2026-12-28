@@ -44,8 +44,14 @@ int32_t bs_focus_window(uint64_t handle);
 int32_t bs_park_window(uint64_t handle);
 void bs_restore_all_parked(void);
 
-// Global hotkeys (Carbon RegisterEventHotKey)
+// Global hotkeys (CGEventTap) & trackpad swipe gestures
 int32_t bs_register_hotkeys(void);
+void bs_clear_hotkeys(void);
+int32_t bs_bind_hotkey(uint32_t event_id, uint32_t keycode, uint32_t mod_mask);
+void bs_set_slide_modifier_mask(uint32_t mod_mask);
+void bs_set_trackpad_swipe_enabled(int32_t enabled);
+int32_t bs_trackpad_conflict_state(void);
+void bs_open_trackpad_settings(void);
 int32_t bs_poll_hotkey(void);
 void bs_unregister_hotkeys(void);
 

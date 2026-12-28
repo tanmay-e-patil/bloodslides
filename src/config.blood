@@ -24,6 +24,32 @@ pub struct ThemeConfig {
     pub blood_end_hour: i64 = 6
 }
 
+pub const MOD_CONTROL: i64 = 1
+pub const MOD_OPTION: i64 = 2
+pub const MOD_SHIFT: i64 = 4
+pub const MOD_COMMAND: i64 = 8
+
+@derive(std.Json, Eq)
+pub struct ShortcutBinding {
+    pub modifiers: i64 = 2
+    pub key: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct ShortcutsConfig {
+    pub trackpad_swipe: bool = true
+    pub switch_slide_mods: i64 = 2
+    pub move_window_mods: i64 = 6
+    pub next_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Right" }
+    pub prev_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Left" }
+    pub previous_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Tab" }
+    pub focus_next: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "J" }
+    pub focus_prev: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "K" }
+    pub toggle_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "M" }
+    pub toggle_float: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "F" }
+    pub refresh_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "R" }
+}
+
 @derive(std.Json)
 pub struct WmConfig {
     pub padding: Padding = Padding {}
@@ -31,6 +57,175 @@ pub struct WmConfig {
     pub mute_slide_sound: bool = false
     pub rules: Vec<AppRule> = []
     pub theme: ThemeConfig = ThemeConfig {}
+    pub shortcuts: ShortcutsConfig = ShortcutsConfig {}
+}
+
+pub fn selectable_keys() -> Vec<str> {
+    [
+        "Left", "Right", "Up", "Down", "Tab", "Space", "[", "]", "`",
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    ]
+}
+
+pub fn key_to_keycode(key: str) -> i32 {
+    if key == "A" { return 0 }
+    if key == "S" { return 1 }
+    if key == "D" { return 2 }
+    if key == "F" { return 3 }
+    if key == "H" { return 4 }
+    if key == "G" { return 5 }
+    if key == "Z" { return 6 }
+    if key == "X" { return 7 }
+    if key == "C" { return 8 }
+    if key == "V" { return 9 }
+    if key == "B" { return 11 }
+    if key == "Q" { return 12 }
+    if key == "W" { return 13 }
+    if key == "E" { return 14 }
+    if key == "R" { return 15 }
+    if key == "Y" { return 16 }
+    if key == "T" { return 17 }
+    if key == "]" { return 30 }
+    if key == "O" { return 31 }
+    if key == "U" { return 32 }
+    if key == "[" { return 33 }
+    if key == "I" { return 34 }
+    if key == "P" { return 35 }
+    if key == "L" { return 37 }
+    if key == "J" { return 38 }
+    if key == "K" { return 40 }
+    if key == "N" { return 45 }
+    if key == "M" { return 46 }
+    if key == "Tab" { return 48 }
+    if key == "Space" { return 49 }
+    if key == "`" { return 50 }
+    if key == "Left" { return 123 }
+    if key == "Right" { return 124 }
+    if key == "Down" { return 125 }
+    if key == "Up" { return 126 }
+    -1
+}
+
+pub fn key_display_label(key: str) -> str {
+    if key == "Left" { return "←" }
+    if key == "Right" { return "→" }
+    if key == "Up" { return "↑" }
+    if key == "Down" { return "↓" }
+    if key == "Tab" { return "Tab" }
+    if key == "Space" { return "Space" }
+    key.clone()
+}
+
+pub fn format_modifiers(mods: i64) -> str {
+    let out = ""
+    if (mods & MOD_CONTROL) != 0 {
+        out = if out.is_empty() { "⌃" } else { "$out ⌃" }
+    }
+    if (mods & MOD_OPTION) != 0 {
+        out = if out.is_empty() { "⌥" } else { "$out ⌥" }
+    }
+    if (mods & MOD_SHIFT) != 0 {
+        out = if out.is_empty() { "⇧" } else { "$out ⇧" }
+    }
+    if (mods & MOD_COMMAND) != 0 {
+        out = if out.is_empty() { "⌘" } else { "$out ⌘" }
+    }
+    out
+}
+
+pub fn format_shortcut(b: ShortcutBinding) -> str {
+    let m = format_modifiers(b.modifiers)
+    let k = key_display_label(b.key)
+    if m.is_empty() {
+        return k
+    }
+    "$m $k"
+}
+
+pub fn format_range_shortcut(mods: i64) -> str {
+    let m = format_modifiers(mods)
+    if m.is_empty() {
+        return "1–9"
+    }
+    "$m 1–9"
+}
+
+pub fn toggle_modifier(mods: i64, bit: i64) -> i64 {
+    let next = mods ^ bit
+    if (next & 15) == 0 {
+        return mods
+    }
+    next & 15
+}
+
+pub fn step_key(current: str, delta: i64) -> str {
+    let keys = selectable_keys()
+    let n = keys.len().to_i64()
+    let idx: i64 = 0
+    for i in 0..keys.len() {
+        if keys[i] == current {
+            idx = i.to_i64()
+            break
+        }
+    }
+    let next = (idx + delta) % n
+    let wrapped = if next < 0 { next + n } else { next }
+    keys[wrapped.to_u64()].clone()
+}
+
+pub fn is_reserved_shortcut(b: ShortcutBinding) -> bool {
+    if (b.modifiers & 15) == 0 {
+        return true
+    }
+    if b.modifiers == MOD_COMMAND && (b.key == "Q" || b.key == "W") {
+        return true
+    }
+    false
+}
+
+pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
+    let out: Vec<str> = []
+    if (sc.switch_slide_mods & 15) == 0 || (sc.move_window_mods & 15) == 0 {
+        out.push("1–9 slide shortcuts require at least one modifier.")
+    } else if (sc.switch_slide_mods & 15) == (sc.move_window_mods & 15) {
+        out.push("Switch slide and Move window cannot share ${format_range_shortcut(sc.switch_slide_mods)}.")
+    }
+
+    let names: Vec<str> = [
+        "Next slide",
+        "Previous slide",
+        "Last slide",
+        "Focus next",
+        "Focus previous",
+        "Cycle layout",
+        "Toggle float",
+        "Sync layout",
+    ]
+    let bindings: Vec<ShortcutBinding> = [
+        ShortcutBinding { modifiers: sc.next_slide.modifiers, key: sc.next_slide.key.clone() },
+        ShortcutBinding { modifiers: sc.prev_slide.modifiers, key: sc.prev_slide.key.clone() },
+        ShortcutBinding { modifiers: sc.previous_slide.modifiers, key: sc.previous_slide.key.clone() },
+        ShortcutBinding { modifiers: sc.focus_next.modifiers, key: sc.focus_next.key.clone() },
+        ShortcutBinding { modifiers: sc.focus_prev.modifiers, key: sc.focus_prev.key.clone() },
+        ShortcutBinding { modifiers: sc.toggle_layout.modifiers, key: sc.toggle_layout.key.clone() },
+        ShortcutBinding { modifiers: sc.toggle_float.modifiers, key: sc.toggle_float.key.clone() },
+        ShortcutBinding { modifiers: sc.refresh_layout.modifiers, key: sc.refresh_layout.key.clone() },
+    ]
+
+    for i in 0..bindings.len() {
+        let b = ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() }
+        if is_reserved_shortcut(b) {
+            out.push("${names[i]} uses a reserved or invalid shortcut (${format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })}).")
+        }
+        for j in (i + 1)..bindings.len() {
+            if bindings[i].modifiers == bindings[j].modifiers && bindings[i].key == bindings[j].key {
+                let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
+                out.push("${names[i]} and ${names[j]} both use $lbl.")
+            }
+        }
+    }
+    out
 }
 
 pub fn normalize_hour(hour: i64) -> i64 {
@@ -88,6 +283,7 @@ pub fn default_config() -> WmConfig {
         default_monocle: true,
         rules: [],
         theme: ThemeConfig {},
+        shortcuts: ShortcutsConfig {},
     }
 }
 

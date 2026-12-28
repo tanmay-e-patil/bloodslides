@@ -42,6 +42,14 @@ pub enum Msg {
     SetBloodSchedule { start_hour: i64, end_hour: i64 }
     AdjustBloodStart { delta: i64 }
     AdjustBloodEnd { delta: i64 }
+    ToggleTrackpadSwipe
+    OpenTrackpadSettings
+    CheckTrackpad
+    ToggleShortcutMod { action: u64, bit: i64 }
+    StepShortcutKey { action: u64, delta: i64 }
+    SetShortcutKey { action: u64, key_idx: u64 }
+    ToggleKeyPicker { action: u64 }
+    ResetShortcuts
 }
 
 pub struct AppState {
@@ -61,6 +69,8 @@ pub struct AppState {
     pub preview_active: bool
     pub local_hour: i64
     pub is_hex_theme: bool
+    pub trackpad_conflict: i32
+    pub expanded_key_picker: i64
 }
 
 // Hex-inspired dark design tokens
@@ -304,11 +314,12 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
     let border_subtle = ui.Color.srgb(51, 42, 46, 1.0)
     let border_strong = ui.Color.srgb(71, 57, 63, 1.0)
 
-    // Keep the Hex surfaces quiet. Solid crimson marks the current workspace and primary actions.
-    let blood = ui.Color.srgb(219, 10, 25, 1.0)
-    let blood_hover = ui.Color.srgb(242, 16, 31, 1.0)
-    let blood_pressed = ui.Color.srgb(176, 7, 22, 1.0)
-    let on_blood = ui.Color.srgb(255, 255, 255, 1.0)
+    // Reserve solid oxblood for primary actions.
+    let blood = ui.Color.srgb(150, 55, 68, 1.0)
+    let blood_hover = ui.Color.srgb(173, 67, 81, 1.0)
+    let blood_pressed = ui.Color.srgb(120, 43, 54, 1.0)
+    let on_blood = ui.Color.srgb(255, 241, 242, 1.0)
+    let selected_hover = ui.Color.srgb(75, 26, 35, 1.0)
     let selected_bg = ui.Color.srgb(56, 23, 30, 1.0)
     let selected_border = ui.Color.srgb(114, 36, 48, 1.0)
     let accent_text = ui.Color.srgb(255, 100, 111, 1.0)
@@ -385,7 +396,7 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
         }),
         nav_item_active: v.style(ui.Style {
             bg: .Some(selected_bg),
-            hover_bg: .Some(ui.Color.srgb(75, 26, 35, 1.0)),
+            hover_bg: .Some(selected_hover),
             border: .Some(selected_border),
             border_w: 1.0,
             color: .Some(ink_hi),
@@ -484,10 +495,12 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
             animate: true,
         }),
         ws_pill_active: v.style(ui.Style {
-            bg: .Some(blood),
-            hover_bg: .Some(blood_hover),
-            pressed_bg: .Some(blood_pressed),
-            color: .Some(on_blood),
+            bg: .Some(selected_bg),
+            hover_bg: .Some(selected_hover),
+            pressed_bg: .Some(ui.Color.srgb(46, 19, 25, 1.0)),
+            border: .Some(selected_border),
+            border_w: 1.0,
+            color: .Some(ink_hi),
             radius: 7.0,
             corners: .Squircle,
             pad: ui.Insets.xy(10.0, 6.0),
@@ -758,6 +771,105 @@ priv fn persist_config(mut s: AppState) needs { std.sys.Env, std.sys.Fs } {
     }
 }
 
+priv fn bind_single_shortcut(event_id: u32, b: bloodslides.config.ShortcutBinding) -> i32 needs { bloodslides.macos.MacWm } {
+    if bloodslides.config.is_reserved_shortcut(bloodslides.config.ShortcutBinding { modifiers: b.modifiers, key: b.key.clone() }) {
+        return 0
+    }
+    let kc = bloodslides.config.key_to_keycode(b.key)
+    if kc < 0 {
+        return 0
+    }
+    bloodslides.macos.MacWm.bind_hotkey(event_id, kc.to_u32(), (b.modifiers & 15).to_u32())
+}
+
+priv fn apply_shortcuts(mut s: AppState) needs { bloodslides.macos.MacWm } {
+    let sc = s.cfg.shortcuts
+    bloodslides.macos.MacWm.set_trackpad_swipe_enabled(if sc.trackpad_swipe { 1 } else { 0 })
+    let slide_mods = (sc.switch_slide_mods | sc.next_slide.modifiers | sc.prev_slide.modifiers) & 15
+    bloodslides.macos.MacWm.set_slide_modifier_mask(slide_mods.to_u32())
+    bloodslides.macos.MacWm.clear_hotkeys()
+
+    let num_keys: Vec<u32> = [18u32, 19u32, 20u32, 21u32, 23u32, 22u32, 26u32, 28u32, 25u32]
+    let count: i32 = 0
+    let sw_mods = sc.switch_slide_mods & 15
+    if sw_mods != 0 {
+        for i in 0..num_keys.len() {
+            count = count + bloodslides.macos.MacWm.bind_hotkey((i + 1).to_u32(), num_keys[i], sw_mods.to_u32())
+        }
+    }
+    let mv_mods = sc.move_window_mods & 15
+    if mv_mods != 0 && mv_mods != sw_mods {
+        for i in 0..num_keys.len() {
+            count = count + bloodslides.macos.MacWm.bind_hotkey((101 + i).to_u32(), num_keys[i], mv_mods.to_u32())
+        }
+    }
+
+    count = count + bind_single_shortcut(206u32, sc.next_slide)
+    count = count + bind_single_shortcut(207u32, sc.prev_slide)
+    count = count + bind_single_shortcut(208u32, sc.previous_slide)
+    count = count + bind_single_shortcut(201u32, sc.focus_next)
+    count = count + bind_single_shortcut(202u32, sc.focus_prev)
+    count = count + bind_single_shortcut(203u32, sc.toggle_layout)
+    count = count + bind_single_shortcut(204u32, sc.toggle_float)
+    count = count + bind_single_shortcut(205u32, sc.refresh_layout)
+    s.hotkeys_count = count
+}
+
+priv const HK_SWITCH_SLIDE: u64 = 0
+priv const HK_MOVE_WINDOW: u64 = 1
+priv const HK_NEXT_SLIDE: u64 = 2
+priv const HK_PREV_SLIDE: u64 = 3
+priv const HK_LAST_SLIDE: u64 = 4
+priv const HK_FOCUS_NEXT: u64 = 5
+priv const HK_FOCUS_PREV: u64 = 6
+priv const HK_TOGGLE_LAYOUT: u64 = 7
+priv const HK_TOGGLE_FLOAT: u64 = 8
+priv const HK_REFRESH_LAYOUT: u64 = 9
+
+priv fn toggle_action_modifier(mut sc: bloodslides.config.ShortcutsConfig, action: u64, bit: i64) {
+    match action {
+        0 => sc.switch_slide_mods = bloodslides.config.toggle_modifier(sc.switch_slide_mods, bit),
+        1 => sc.move_window_mods = bloodslides.config.toggle_modifier(sc.move_window_mods, bit),
+        2 => sc.next_slide.modifiers = bloodslides.config.toggle_modifier(sc.next_slide.modifiers, bit),
+        3 => sc.prev_slide.modifiers = bloodslides.config.toggle_modifier(sc.prev_slide.modifiers, bit),
+        4 => sc.previous_slide.modifiers = bloodslides.config.toggle_modifier(sc.previous_slide.modifiers, bit),
+        5 => sc.focus_next.modifiers = bloodslides.config.toggle_modifier(sc.focus_next.modifiers, bit),
+        6 => sc.focus_prev.modifiers = bloodslides.config.toggle_modifier(sc.focus_prev.modifiers, bit),
+        7 => sc.toggle_layout.modifiers = bloodslides.config.toggle_modifier(sc.toggle_layout.modifiers, bit),
+        8 => sc.toggle_float.modifiers = bloodslides.config.toggle_modifier(sc.toggle_float.modifiers, bit),
+        9 => sc.refresh_layout.modifiers = bloodslides.config.toggle_modifier(sc.refresh_layout.modifiers, bit),
+        _ => {}
+    }
+}
+
+priv fn set_action_key(mut sc: bloodslides.config.ShortcutsConfig, action: u64, move key: str) {
+    match action {
+        2 => sc.next_slide.key = move key,
+        3 => sc.prev_slide.key = move key,
+        4 => sc.previous_slide.key = move key,
+        5 => sc.focus_next.key = move key,
+        6 => sc.focus_prev.key = move key,
+        7 => sc.toggle_layout.key = move key,
+        8 => sc.toggle_float.key = move key,
+        9 => sc.refresh_layout.key = move key,
+        _ => {}
+    }
+}
+
+priv fn get_action_key(sc: bloodslides.config.ShortcutsConfig, action: u64) -> str {
+    match action {
+        2 => sc.next_slide.key.clone(),
+        3 => sc.prev_slide.key.clone(),
+        4 => sc.previous_slide.key.clone(),
+        5 => sc.focus_next.key.clone(),
+        6 => sc.focus_prev.key.clone(),
+        7 => sc.toggle_layout.key.clone(),
+        8 => sc.toggle_float.key.clone(),
+        9 => sc.refresh_layout.key.clone(),
+        _ => "A",
+    }
+}
+
 priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     match move msg {
         Msg.CloseControls => {
@@ -773,6 +885,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 // Menu commands share the native event queue with shortcuts.
                 if code == 301 {
                     s.controls_visible = true
+                    s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
                     continue
                 }
                 if code == 302 {
@@ -826,16 +939,23 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         }
         Msg.SafetySync => {
             sync_theme(mut s, false)
+            s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
             if !s.pending_rebalance {
                 sync_and_apply(mut s, false)
             }
         }
         Msg.SelectTab { idx } => {
             s.active_tab = tab_from_index(idx)
+            if s.active_tab == Tab.Shortcuts {
+                s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+            } else {
+                s.expanded_key_picker = -1
+            }
         }
         Msg.RequestTrust => {
             s.trusted = bloodslides.macos.MacWm.request_trust() != 0
             if s.trusted {
+                apply_shortcuts(mut s)
                 sync_and_apply(mut s, true)
                 s.status_msg = "accessibility active"
             } else {
@@ -978,6 +1098,54 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             sync_theme(mut s, true)
             persist_config(mut s)
         }
+        Msg.ToggleTrackpadSwipe => {
+            s.cfg.shortcuts.trackpad_swipe = !s.cfg.shortcuts.trackpad_swipe
+            s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+            apply_shortcuts(mut s)
+            persist_config(mut s)
+        }
+        Msg.OpenTrackpadSettings => {
+            bloodslides.macos.MacWm.open_trackpad_settings()
+        }
+        Msg.CheckTrackpad => {
+            s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+        }
+        Msg.ToggleShortcutMod { action, bit } => {
+            toggle_action_modifier(mut s.cfg.shortcuts, action, bit)
+            apply_shortcuts(mut s)
+            persist_config(mut s)
+        }
+        Msg.StepShortcutKey { action, delta } => {
+            let cur = get_action_key(s.cfg.shortcuts, action)
+            let next = bloodslides.config.step_key(cur, delta)
+            set_action_key(mut s.cfg.shortcuts, action, move next)
+            apply_shortcuts(mut s)
+            persist_config(mut s)
+        }
+        Msg.SetShortcutKey { action, key_idx } => {
+            let keys = bloodslides.config.selectable_keys()
+            if key_idx < keys.len() {
+                set_action_key(mut s.cfg.shortcuts, action, keys[key_idx].clone())
+                s.expanded_key_picker = -1
+                apply_shortcuts(mut s)
+                persist_config(mut s)
+            }
+        }
+        Msg.ToggleKeyPicker { action } => {
+            let a = action.to_i64()
+            if s.expanded_key_picker == a {
+                s.expanded_key_picker = -1
+            } else {
+                s.expanded_key_picker = a
+            }
+        }
+        Msg.ResetShortcuts => {
+            s.cfg.shortcuts = bloodslides.config.ShortcutsConfig {}
+            s.expanded_key_picker = -1
+            s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+            apply_shortcuts(mut s)
+            persist_config(mut s)
+        }
     }
 }
 
@@ -1000,10 +1168,70 @@ priv fn draw_stepper_row(
     }
 }
 
-priv fn draw_shortcut_row(mut v: ui.View<Msg>, key: str, keys_label: str, desc: str, st: HexStyles) {
+priv fn draw_mod_toggles(mut v: ui.View<Msg>, action: u64, mods: i64, st: HexStyles) {
+    v.row("mods", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        let ctrl_on = (mods & bloodslides.config.MOD_CONTROL) != 0
+        let opt_on = (mods & bloodslides.config.MOD_OPTION) != 0
+        let shift_on = (mods & bloodslides.config.MOD_SHIFT) != 0
+        let cmd_on = (mods & bloodslides.config.MOD_COMMAND) != 0
+        v.button_styled("m_ctrl", "⌃", if ctrl_on { st.ws_pill_active } else { st.ws_pill }, Msg.ToggleShortcutMod { action: action, bit: bloodslides.config.MOD_CONTROL })
+        v.button_styled("m_opt", "⌥", if opt_on { st.ws_pill_active } else { st.ws_pill }, Msg.ToggleShortcutMod { action: action, bit: bloodslides.config.MOD_OPTION })
+        v.button_styled("m_shift", "⇧", if shift_on { st.ws_pill_active } else { st.ws_pill }, Msg.ToggleShortcutMod { action: action, bit: bloodslides.config.MOD_SHIFT })
+        v.button_styled("m_cmd", "⌘", if cmd_on { st.ws_pill_active } else { st.ws_pill }, Msg.ToggleShortcutMod { action: action, bit: bloodslides.config.MOD_COMMAND })
+    }
+}
+
+priv fn draw_range_shortcut_row(mut v: ui.View<Msg>, key: str, action: u64, desc: str, mods: i64, st: HexStyles) {
     v.row(key, ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
         v.text_box("d", desc, .Hug, .Hug, st.text_primary)
-        draw_pill(mut v, "k", keys_label, st.keycap_box, st.keycap_txt)
+        v.row("ctl", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            draw_mod_toggles(mut v, action, mods, st)
+            draw_pill(mut v, "k", "1–9", st.keycap_box, st.keycap_txt)
+        }
+    }
+}
+
+priv fn draw_key_picker_slice(mut v: ui.View<Msg>, row_id: str, action: u64, current_key: str, keys: Vec<str>, start: u64, end_excl: u64, st: HexStyles) {
+    v.row(row_id, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        for i in start..end_excl {
+            let lbl = bloodslides.config.key_display_label(keys[i])
+            let pill_st = if keys[i] == current_key { st.ws_pill_active } else { st.ws_pill }
+            v.button_styled("k_$i", lbl, pill_st, Msg.SetShortcutKey { action: action, key_idx: i })
+        }
+    }
+}
+
+priv fn draw_binding_shortcut_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    action: u64,
+    desc: str,
+    binding: bloodslides.config.ShortcutBinding,
+    expanded_picker: i64,
+    st: HexStyles,
+) {
+    let is_open = expanded_picker == action.to_i64()
+    let key_lbl = bloodslides.config.key_display_label(binding.key)
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        v.row("hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text_box("d", desc, .Hug, .Hug, st.text_primary)
+            v.row("ctl", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                draw_mod_toggles(mut v, action, binding.modifiers, st)
+                v.row("key_ctl", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    v.button_box("prev_k", "‹", .Fixed(24.0), .Hug, st.btn_ghost, Msg.StepShortcutKey { action: action, delta: -1 })
+                    v.button_box("pick_k", key_lbl, .Fixed(56.0), .Hug, if is_open { st.ws_pill_active } else { st.ws_pill }, Msg.ToggleKeyPicker { action: action })
+                    v.button_box("next_k", "›", .Fixed(24.0), .Hug, st.btn_ghost, Msg.StepShortcutKey { action: action, delta: 1 })
+                }
+            }
+        }
+        if is_open {
+            let all_keys = bloodslides.config.selectable_keys()
+            v.col("picker", ui.Box { gap: 6.0, style: st.row_item }) { mut v =>
+                draw_key_picker_slice(mut v, "r_spec", action, binding.key, all_keys, 0, 9, st)
+                draw_key_picker_slice(mut v, "r_am", action, binding.key, all_keys, 9, 22, st)
+                draw_key_picker_slice(mut v, "r_nz", action, binding.key, all_keys, 22, 35, st)
+            }
+        }
     }
 }
 
@@ -1029,7 +1257,7 @@ priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
 
     v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
         v.text_box("t", "Slides", .Hug, .Hug, st.pane_title)
-        v.button_styled("sync_btn", "Sync", st.btn_primary, Msg.RefreshNow)
+        v.button_styled("sync_btn", "Sync", st.btn_ghost, Msg.RefreshNow)
     }
 
     v.col("ws_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
@@ -1042,7 +1270,7 @@ priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
                     v.button_styled("ws_$ws", lbl, pill_st, Msg.SwitchWorkspace { ws: ws })
                 }
             }
-            draw_pill(mut v, "cap", "⌥ 1–9", st.keycap_box, st.keycap_txt)
+            draw_pill(mut v, "cap", bloodslides.config.format_range_shortcut(s.cfg.shortcuts.switch_slide_mods), st.keycap_box, st.keycap_txt)
         }
         ui.kit.divider_h(mut v, "ws_div", .Dark)
         v.row("mode_row", ui.Box { gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
@@ -1065,7 +1293,12 @@ priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     v.col("win_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         v.row("win_hdr", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
             v.text_box("lbl", "SLIDE $active_ws", .Hug, .Hug, st.section_lbl)
-            draw_pill(mut v, "cap", "⌥ J / K", st.keycap_box, st.keycap_txt)
+            let focus_cap = if s.cfg.shortcuts.focus_next.modifiers == s.cfg.shortcuts.focus_prev.modifiers {
+                "${bloodslides.config.format_shortcut(s.cfg.shortcuts.focus_next)} / ${bloodslides.config.key_display_label(s.cfg.shortcuts.focus_prev.key.clone())}"
+            } else {
+                "${bloodslides.config.format_shortcut(s.cfg.shortcuts.focus_next)} · ${bloodslides.config.format_shortcut(s.cfg.shortcuts.focus_prev)}"
+            }
+            draw_pill(mut v, "cap", focus_cap, st.keycap_box, st.keycap_txt)
         }
         let count_in_ws = bloodslides.engine.workspace_window_count(s.eng, active_ws)
         if count_in_ws == 0 {
@@ -1182,25 +1415,100 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     }
 }
 
-priv fn draw_shortcuts_pane(mut v: ui.View<Msg>, st: HexStyles) {
-    v.text_box("t", "Shortcuts", .Hug, .Hug, st.pane_title)
+priv fn trackpad_conflict_summary(flags: i32) -> str {
+    if (flags & 1) != 0 {
+        return "macOS is using 3-finger horizontal swipe to switch full-screen apps / Spaces. In System Settings → Trackpad → More Gestures, set \"Swipe between full-screen applications\" to Four Fingers or Off."
+    }
+    if (flags & 2) != 0 {
+        return "macOS is using 3-finger horizontal swipe to swipe between pages. In System Settings → Trackpad → More Gestures, set \"Swipe between pages\" to Two Fingers or Off."
+    }
+    "macOS Three-Finger Drag is enabled (Accessibility → Pointer Control → Trackpad Options). Turn it off or disable Bloodslides trackpad swipe to avoid conflicts."
+}
 
-    v.col("hk_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
-        draw_shortcut_row(mut v, "hk1", "⌥ 1–9", "Switch slide", st)
+priv fn draw_shortcuts_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
+    let sc = s.cfg.shortcuts
+    let conflicts = bloodslides.config.shortcut_conflicts(sc)
+
+    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text_box("t", "Shortcuts", .Hug, .Hug, st.pane_title)
+        v.button_styled("reset_hk", "Reset", st.btn_ghost, Msg.ResetShortcuts)
+    }
+
+    v.col("tp_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        v.text_box("lbl", "TRACKPAD GESTURES", .Hug, .Hug, st.section_lbl)
+        draw_switch_row(
+            mut v,
+            "tp_swipe_sw",
+            "Three-finger swipe left / right (next / previous slide)",
+            sc.trackpad_swipe,
+            Msg.ToggleTrackpadSwipe,
+            st,
+        )
+        if sc.trackpad_swipe {
+            if s.trackpad_conflict != 0 {
+                v.col("tp_warn", ui.Box { gap: 8.0, style: st.warn_banner }) { mut v =>
+                    v.text_box("tp_wt", "Trackpad gesture conflict detected", .Hug, .Hug, st.text_primary)
+                    v.text_box("tp_wd", trackpad_conflict_summary(s.trackpad_conflict), .Hug, .Hug, st.text_secondary)
+                    v.row("tp_acts", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.button_styled("open_tp", "Open Trackpad Settings", st.btn_primary, Msg.OpenTrackpadSettings)
+                        v.button_styled("recheck_tp", "Re-check", st.btn_ghost, Msg.CheckTrackpad)
+                    }
+                }
+            } else {
+                v.text_box(
+                    "tp_ok",
+                    "Ready — macOS 3-finger horizontal swipe is free. Connect external trackpads before launching.",
+                    .Hug,
+                    .Hug,
+                    st.text_secondary,
+                )
+            }
+        } else {
+            let prev_lbl = bloodslides.config.format_shortcut(sc.prev_slide)
+            let next_lbl = bloodslides.config.format_shortcut(sc.next_slide)
+            v.text_box(
+                "tp_off",
+                "Disabled — macOS keeps default 3-finger gestures. Use $prev_lbl / $next_lbl to move between slides.",
+                .Hug,
+                .Hug,
+                st.text_secondary,
+            )
+        }
+    }
+
+    if !conflicts.is_empty() {
+        v.col("hk_warn", ui.Box { gap: 4.0, style: st.warn_banner }) { mut v =>
+            v.text_box("hw_t", "Shortcut conflict", .Hug, .Hug, st.text_primary)
+            for i in 0..conflicts.len() {
+                v.text_box("hw_$i", conflicts[i], .Hug, .Hug, st.text_secondary)
+            }
+        }
+    }
+
+    v.col("nav_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        v.text_box("lbl", "SLIDE NAVIGATION", .Hug, .Hug, st.section_lbl)
+        draw_range_shortcut_row(mut v, "hk_sw", HK_SWITCH_SLIDE, "Switch slide", sc.switch_slide_mods, st)
+        ui.kit.divider_h(mut v, "hd_sw", .Dark)
+        draw_range_shortcut_row(mut v, "hk_mv", HK_MOVE_WINDOW, "Move window to slide", sc.move_window_mods, st)
+        ui.kit.divider_h(mut v, "hd_mv", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_next", HK_NEXT_SLIDE, "Next slide", sc.next_slide, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_next", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_prev_s", HK_PREV_SLIDE, "Previous slide", sc.prev_slide, s.expanded_key_picker, st)
         ui.kit.divider_h(mut v, "hd_prev", .Dark)
-        draw_shortcut_row(mut v, "hk_prev", "⌥ Tab", "Previous slide", st)
-        ui.kit.divider_h(mut v, "hd_swipe", .Dark)
-        draw_shortcut_row(mut v, "swipe", "3 fingers ← / →", "Next / previous slide", st)
-        ui.kit.divider_h(mut v, "hd1", .Dark)
-        draw_shortcut_row(mut v, "hk2", "⌥ ⇧ 1–9", "Move window", st)
-        ui.kit.divider_h(mut v, "hd2", .Dark)
-        draw_shortcut_row(mut v, "hk3", "⌥ J / K", "Cycle focus", st)
-        ui.kit.divider_h(mut v, "hd3", .Dark)
-        draw_shortcut_row(mut v, "hk4", "⌥ M", "Cycle layout", st)
-        ui.kit.divider_h(mut v, "hd4", .Dark)
-        draw_shortcut_row(mut v, "hk5", "⌥ F", "Toggle float", st)
-        ui.kit.divider_h(mut v, "hd5", .Dark)
-        draw_shortcut_row(mut v, "hk6", "⌥ R", "Sync layout", st)
+        draw_binding_shortcut_row(mut v, "hk_last", HK_LAST_SLIDE, "Last visited slide", sc.previous_slide, s.expanded_key_picker, st)
+    }
+
+    v.col("win_hk_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        v.text_box("lbl", "WINDOWS & LAYOUT", .Hug, .Hug, st.section_lbl)
+        draw_binding_shortcut_row(mut v, "hk_fn", HK_FOCUS_NEXT, "Focus next window", sc.focus_next, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_fn", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_fp", HK_FOCUS_PREV, "Focus previous window", sc.focus_prev, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_fp", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_lay", HK_TOGGLE_LAYOUT, "Cycle layout", sc.toggle_layout, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_lay", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_flt", HK_TOGGLE_FLOAT, "Toggle float", sc.toggle_float, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_flt", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_ref", HK_REFRESH_LAYOUT, "Sync layout", sc.refresh_layout, s.expanded_key_picker, st)
     }
 }
 
@@ -1350,7 +1658,7 @@ priv fn draw_app(s: AppState, mut v: ui.View<Msg>) {
                 Tab.Workspaces => draw_workspaces_pane(s, mut v, st),
                 Tab.Layout => draw_layout_pane(s, mut v, st),
                 Tab.Rules => draw_rules_pane(s, mut v, st),
-                Tab.Shortcuts => draw_shortcuts_pane(mut v, st),
+                Tab.Shortcuts => draw_shortcuts_pane(s, mut v, st),
                 Tab.Theme => draw_theme_pane(s, mut v, st),
             }
         }
@@ -1381,6 +1689,7 @@ pub fn main() -> u8 {
 
         let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
         let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
+        let initial_tp_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
         let state = AppState {
             controls_visible: !trusted,
             eng: move eng,
@@ -1391,7 +1700,7 @@ pub fn main() -> u8 {
             wake_fd: wake_fd,
             session_dirty: false,
             status_msg: if trusted {
-                "ready · ⌥1–9 switch · ⌥M monocle/split · ⌥J/K cycle"
+                "ready · ⌥1–9 switch · ⌥←/→ slide · ⌥M layout"
             } else {
                 "waiting for macOS Accessibility permission"
             },
@@ -1402,8 +1711,11 @@ pub fn main() -> u8 {
             preview_active: false,
             local_hour: initial_hour,
             is_hex_theme: initial_hex,
+            trackpad_conflict: initial_tp_conflict,
+            expanded_key_picker: -1,
         }
 
+        apply_shortcuts(mut state)
         sync_theme(mut state, true)
         if state.trusted {
             sync_and_apply(mut state, false)
