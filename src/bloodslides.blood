@@ -32,14 +32,14 @@ pub enum Msg {
     AdjustLeft { delta: i64 }
     AdjustRight { delta: i64 }
     ResetPadding
-    SetRuleAppInput { value: str }
-    SetRuleWs { ws: u64 }
-    ToggleRuleFloat
-    AddRule
+    PinAppPref { idx: u64 }
+    SetRuleWorkspace { idx: u64, ws: u64 }
+    ToggleRuleFloating { idx: u64 }
     DeleteRule { idx: u64 }
+    SetAppPrefWorkspace { idx: u64, ws: u64 }
+    ToggleAppPrefFloating { idx: u64 }
     DeleteAppPref { idx: u64 }
     ClearAppPrefs
-    SaveConfig
     SetThemeMode { mode: str }
     SetBloodSchedule { start_hour: i64, end_hour: i64 }
     AdjustBloodStart { delta: i64 }
@@ -64,9 +64,6 @@ pub struct AppState {
     pub wake_fd: i32
     pub session_dirty: bool
     pub status_msg: str
-    pub new_rule_app: str
-    pub new_rule_ws: u64
-    pub new_rule_float: bool
     pub pending_rebalance: bool
     pub preview_active: bool
     pub local_hour: i64
@@ -102,6 +99,8 @@ priv struct HexStyles {
     btn_danger: ui.StyleId
     ws_pill: ui.StyleId
     ws_pill_active: ui.StyleId
+    slide_pill: ui.StyleId
+    slide_pill_active: ui.StyleId
     warn_banner: ui.StyleId
     status_bar: ui.StyleId
 }
@@ -293,6 +292,31 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
                 corners: .Squircle,
                 pad: ui.Insets.xy(10.0, 6.0),
                 font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
+                animate: true,
+            }),
+            slide_pill: v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(20, 22, 27, 1.0)),
+                hover_bg: .Some(ui.Color.srgb(34, 37, 46, 1.0)),
+                border: .Some(border_subtle),
+                hover_border: .Some(border_strong),
+                border_w: 1.0,
+                color: .Some(ink_mid),
+                hover_color: .Some(ink_hi),
+                radius: 6.0,
+                corners: .Squircle,
+                pad: ui.Insets.xy(8.0, 4.0),
+                font: ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO },
+                animate: true,
+            }),
+            slide_pill_active: v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(236, 239, 246, 1.0)),
+                hover_bg: .Some(ui.Color.srgb(255, 255, 255, 1.0)),
+                pressed_bg: .Some(ui.Color.srgb(210, 214, 224, 1.0)),
+                color: .Some(ui.Color.srgb(12, 13, 17, 1.0)),
+                radius: 6.0,
+                corners: .Squircle,
+                pad: ui.Insets.xy(8.0, 4.0),
+                font: ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO },
                 animate: true,
             }),
             warn_banner: v.style(ui.Style {
@@ -507,6 +531,33 @@ priv fn make_hex_styles(mut v: ui.View<Msg>, is_hex: bool) -> HexStyles {
             corners: .Squircle,
             pad: ui.Insets.xy(10.0, 6.0),
             font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO },
+            animate: true,
+        }),
+        slide_pill: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(26, 21, 24, 1.0)),
+            hover_bg: .Some(ui.Color.srgb(51, 34, 40, 1.0)),
+            border: .Some(border_subtle),
+            hover_border: .Some(border_strong),
+            border_w: 1.0,
+            color: .Some(ink_mid),
+            hover_color: .Some(ink_hi),
+            radius: 6.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(8.0, 4.0),
+            font: ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO },
+            animate: true,
+        }),
+        slide_pill_active: v.style(ui.Style {
+            bg: .Some(selected_bg),
+            hover_bg: .Some(selected_hover),
+            pressed_bg: .Some(ui.Color.srgb(46, 19, 25, 1.0)),
+            border: .Some(selected_border),
+            border_w: 1.0,
+            color: .Some(ink_hi),
+            radius: 6.0,
+            corners: .Squircle,
+            pad: ui.Insets.xy(8.0, 4.0),
+            font: ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO },
             animate: true,
         }),
         warn_banner: v.style(ui.Style {
@@ -1015,46 +1066,60 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         Msg.AdjustGap { delta } => {
             s.cfg.padding.inner_gap = clamp_pad(s.cfg.padding.inner_gap + delta)
             apply_current_layout(mut s)
+            persist_config(mut s)
         }
         Msg.AdjustTop { delta } => {
             s.cfg.padding.top = clamp_pad(s.cfg.padding.top + delta)
             apply_current_layout(mut s)
+            persist_config(mut s)
         }
         Msg.AdjustBottom { delta } => {
             s.cfg.padding.bottom = clamp_pad(s.cfg.padding.bottom + delta)
             apply_current_layout(mut s)
+            persist_config(mut s)
         }
         Msg.AdjustLeft { delta } => {
             s.cfg.padding.left = clamp_pad(s.cfg.padding.left + delta)
             apply_current_layout(mut s)
+            persist_config(mut s)
         }
         Msg.AdjustRight { delta } => {
             s.cfg.padding.right = clamp_pad(s.cfg.padding.right + delta)
             apply_current_layout(mut s)
+            persist_config(mut s)
         }
         Msg.ResetPadding => {
             s.cfg.padding = bloodslides.config.Padding {}
             apply_current_layout(mut s)
             persist_config(mut s)
         }
-        Msg.SetRuleAppInput { value } => {
-            s.new_rule_app = move value
+        Msg.PinAppPref { idx } => {
+            if idx < s.eng.app_prefs.len() {
+                let app_name = s.eng.app_prefs[idx].app_name.clone()
+                if !bloodslides.engine.has_matching_rule(app_name, s.cfg.rules) {
+                    s.cfg.rules.push(bloodslides.config.AppRule {
+                        app_name: app_name,
+                        workspace: s.eng.app_prefs[idx].workspace,
+                        floating: s.eng.app_prefs[idx].floating,
+                    })
+                    persist_config(mut s)
+                    let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
+                    sync_and_apply(mut s, true)
+                    s.status_msg = "pinned app rule"
+                }
+            }
         }
-        Msg.SetRuleWs { ws } => {
-            s.new_rule_ws = ws
+        Msg.SetRuleWorkspace { idx, ws } => {
+            if idx < s.cfg.rules.len() {
+                s.cfg.rules[idx].workspace = ws
+                persist_config(mut s)
+                let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
+                sync_and_apply(mut s, true)
+            }
         }
-        Msg.ToggleRuleFloat => {
-            s.new_rule_float = !s.new_rule_float
-        }
-        Msg.AddRule => {
-            let clean = s.new_rule_app.trim()
-            if !clean.is_empty() {
-                s.cfg.rules.push(bloodslides.config.AppRule {
-                    app_name: clean,
-                    workspace: s.new_rule_ws,
-                    floating: s.new_rule_float,
-                })
-                s.new_rule_app = ""
+        Msg.ToggleRuleFloating { idx } => {
+            if idx < s.cfg.rules.len() {
+                s.cfg.rules[idx].floating = !s.cfg.rules[idx].floating
                 persist_config(mut s)
                 let _ = bloodslides.engine.apply_rules_to_existing(mut s.eng, s.cfg.rules)
                 sync_and_apply(mut s, true)
@@ -1074,6 +1139,22 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 }
                 s.cfg.rules = move kept
                 persist_config(mut s)
+                s.status_msg = "unpinned app rule"
+            }
+        }
+        Msg.SetAppPrefWorkspace { idx, ws } => {
+            if bloodslides.engine.set_app_pref_workspace(mut s.eng, idx, ws) {
+                persist_session(s)
+                s.session_dirty = false
+                apply_current_layout(mut s)
+                refresh_menubar(s)
+            }
+        }
+        Msg.ToggleAppPrefFloating { idx } => {
+            if bloodslides.engine.toggle_app_pref_floating(mut s.eng, idx) {
+                persist_session(s)
+                s.session_dirty = false
+                apply_current_layout(mut s)
             }
         }
         Msg.DeleteAppPref { idx } => {
@@ -1089,9 +1170,6 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 s.session_dirty = false
                 s.status_msg = "cleared remembered app workspaces"
             }
-        }
-        Msg.SaveConfig => {
-            persist_config(mut s)
         }
         Msg.SetThemeMode { mode } => {
             s.cfg.theme.mode = move mode
@@ -1353,10 +1431,7 @@ priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
 priv fn draw_layout_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
     v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
         v.text_box("t", "Layout & Gaps", .Hug, .Hug, st.pane_title)
-        v.row("hdr_acts", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
-            v.button_styled("reset", "Reset", st.btn_ghost, Msg.ResetPadding)
-            v.button_styled("save", "Save", st.btn_primary, Msg.SaveConfig)
-        }
+        v.button_styled("reset", "Reset", st.btn_ghost, Msg.ResetPadding)
     }
 
     v.col("bleed_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
@@ -1384,48 +1459,46 @@ priv fn draw_layout_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
 }
 
 priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
-    v.row("pane_hdr", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-        v.text_box("t", "App Rules", .Hug, .Hug, st.pane_title)
-        v.button_styled("save_r", "Save", st.btn_primary, Msg.SaveConfig)
-    }
+    v.text_box("t", "App Rules", .Hug, .Hug, st.pane_title)
 
-    v.col("add_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
-        v.field(
-            "rule_app_field",
-            "App name",
-            s.new_rule_app,
-            ui.FieldSpec {},
-            { move val => Msg.SetRuleAppInput { value: move val } },
+    v.col("list_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
+        v.text_box("lbl", "PINNED APPS", .Hug, .Hug, st.section_lbl)
+        v.text_box(
+            "pin_sub",
+            "Pinned apps always open in their assigned slide, even if moved temporarily.",
+            .Hug,
+            .Hug,
+            st.text_secondary,
         )
-        v.row("ws_pick", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
-                let pill_st = if ws == s.new_rule_ws { st.ws_pill_active } else { st.ws_pill }
-                v.button_styled("rws_$ws", "$ws", pill_st, Msg.SetRuleWs { ws: ws })
-            }
-        }
-        v.row("add_foot", ui.Box { gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-            draw_switch_row(mut v, "rule_flt_sw", "Floating", s.new_rule_float, Msg.ToggleRuleFloat, st)
-            v.button_styled("add_btn", "Add", st.btn_primary, Msg.AddRule)
-        }
-    }
-
-    v.col("list_card", ui.Box { gap: 8.0, style: st.card }) { mut v =>
-        v.text_box("lbl", "RULES", .Hug, .Hug, st.section_lbl)
         if s.cfg.rules.is_empty() {
-            v.text_box("empty_r", "No rules", .Hug, .Hug, st.text_secondary)
+            v.text_box("empty_r", "No pinned apps yet. Pin a remembered app below.", .Hug, .Hug, st.text_secondary)
         } else {
-            v.col("rules_col", ui.Box { gap: 6.0 }) { mut v =>
+            v.col("rules_col", ui.Box { gap: 8.0 }) { mut v =>
                 for i in 0..s.cfg.rules.len() {
-                    let flt_txt = if s.cfg.rules[i].floating { "Float" } else { "" }
-                    v.row("rule_$i", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween, style: st.row_item }) { mut v =>
-                        v.row("r_left", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    let rule_ws = s.cfg.rules[i].workspace
+                    let rule_flt = s.cfg.rules[i].floating
+                    v.col("rule_$i", ui.Box { gap: 8.0, style: st.row_item }) { mut v =>
+                        v.row("top", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
                             v.text_box("app", s.cfg.rules[i].app_name, .Hug, .Hug, st.text_primary)
-                            draw_pill(mut v, "ws", "Slide ${s.cfg.rules[i].workspace}", st.keycap_box, st.keycap_txt)
-                            if !flt_txt.is_empty() {
-                                v.text_box("flt", flt_txt, .Hug, .Hug, st.text_secondary)
+                            v.row("acts", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                v.button_styled(
+                                    "flt",
+                                    "Float",
+                                    if rule_flt { st.slide_pill_active } else { st.slide_pill },
+                                    Msg.ToggleRuleFloating { idx: i },
+                                )
+                                v.button_styled("unpin", "Unpin", st.btn_danger, Msg.DeleteRule { idx: i })
                             }
                         }
-                        v.button_styled("del", "Remove", st.btn_danger, Msg.DeleteRule { idx: i })
+                        v.row("ws_row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            v.text_box("ws_lbl", "Slide", .Hug, .Hug, st.text_secondary)
+                            v.row("ws_pills", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
+                                    let pill_st = if ws == rule_ws { st.slide_pill_active } else { st.slide_pill }
+                                    v.button_styled("rws_$ws", "$ws", pill_st, Msg.SetRuleWorkspace { idx: i, ws: ws })
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1439,7 +1512,7 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         }
     }
 
-    v.col("prefs_card", ui.Box { gap: 8.0, style: st.card }) { mut v =>
+    v.col("prefs_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         v.row("prefs_hdr", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
             v.text_box("lbl", "REMEMBERED APPS", .Hug, .Hug, st.section_lbl)
             if !visible_prefs.is_empty() {
@@ -1448,7 +1521,7 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         }
         v.text_box(
             "prefs_sub",
-            "Apps remembered from moving or floating a window. They open in these slides until forgotten.",
+            "Apps remembered from moving or floating a window. Pin one to lock its slide.",
             .Hug,
             .Hug,
             st.text_secondary,
@@ -1456,19 +1529,34 @@ priv fn draw_rules_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         if visible_prefs.is_empty() {
             v.text_box("empty_p", "No remembered apps", .Hug, .Hug, st.text_secondary)
         } else {
-            v.col("prefs_col", ui.Box { gap: 6.0 }) { mut v =>
+            v.col("prefs_col", ui.Box { gap: 8.0 }) { mut v =>
                 for j in 0..visible_prefs.len() {
                     let idx = visible_prefs[j]
-                    let flt_txt = if s.eng.app_prefs[idx].floating { "Float" } else { "" }
-                    v.row("pref_$idx", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween, style: st.row_item }) { mut v =>
-                        v.row("p_left", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    let pref_ws = s.eng.app_prefs[idx].workspace
+                    let pref_flt = s.eng.app_prefs[idx].floating
+                    v.col("pref_$idx", ui.Box { gap: 8.0, style: st.row_item }) { mut v =>
+                        v.row("top", ui.Box { gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
                             v.text_box("app", s.eng.app_prefs[idx].app_name, .Hug, .Hug, st.text_primary)
-                            draw_pill(mut v, "ws", "Slide ${s.eng.app_prefs[idx].workspace}", st.keycap_box, st.keycap_txt)
-                            if !flt_txt.is_empty() {
-                                v.text_box("flt", flt_txt, .Hug, .Hug, st.text_secondary)
+                            v.row("acts", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                v.button_styled(
+                                    "flt",
+                                    "Float",
+                                    if pref_flt { st.slide_pill_active } else { st.slide_pill },
+                                    Msg.ToggleAppPrefFloating { idx: idx },
+                                )
+                                v.button_styled("pin", "Pin", st.btn_ghost, Msg.PinAppPref { idx: idx })
+                                v.button_styled("del", "Forget", st.btn_danger, Msg.DeleteAppPref { idx: idx })
                             }
                         }
-                        v.button_styled("del", "Forget", st.btn_danger, Msg.DeleteAppPref { idx: idx })
+                        v.row("ws_row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            v.text_box("ws_lbl", "Slide", .Hug, .Hug, st.text_secondary)
+                            v.row("ws_pills", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                for ws in 1..=bloodslides.engine.WORKSPACE_COUNT {
+                                    let pill_st = if ws == pref_ws { st.slide_pill_active } else { st.slide_pill }
+                                    v.button_styled("pws_$ws", "$ws", pill_st, Msg.SetAppPrefWorkspace { idx: idx, ws: ws })
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1765,9 +1853,6 @@ pub fn main() -> u8 {
             } else {
                 "waiting for macOS Accessibility permission"
             },
-            new_rule_app: "",
-            new_rule_ws: 1,
-            new_rule_float: false,
             pending_rebalance: false,
             preview_active: false,
             local_hour: initial_hour,

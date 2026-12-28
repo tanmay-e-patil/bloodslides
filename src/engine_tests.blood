@@ -731,3 +731,27 @@ test "app_pref_removal_and_rule_matching" {
     assert eng.app_prefs.is_empty()
     assert !clear_app_prefs(mut eng)
 }
+
+test "app_pref_editing_updates_pref_and_tracked_windows" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = []
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(20, "Finder", "Home", true),
+    ]
+    let _ = sync_windows(mut eng, snaps, rules)
+    let _ = move_window_to_workspace(mut eng, 20, 2)
+
+    assert eng.app_prefs.len() == 1
+    assert eng.app_prefs[0].workspace == 2
+    assert !eng.app_prefs[0].floating
+
+    assert !set_app_pref_workspace(mut eng, 99, 5)
+    assert set_app_pref_workspace(mut eng, 0, 5)
+    assert eng.app_prefs[0].workspace == 5
+    assert eng.windows[0].workspace == 5
+
+    assert !toggle_app_pref_floating(mut eng, 99)
+    assert toggle_app_pref_floating(mut eng, 0)
+    assert eng.app_prefs[0].floating
+    assert eng.windows[0].floating
+}

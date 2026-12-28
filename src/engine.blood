@@ -198,6 +198,47 @@ pub fn clear_app_prefs(mut eng: WmEngine) -> bool {
     true
 }
 
+pub fn set_app_pref_workspace(mut eng: WmEngine, idx: u64, ws: u64) -> bool {
+    if idx >= eng.app_prefs.len() {
+        return false
+    }
+    let target_ws = clamp_ws(ws)
+    eng.app_prefs[idx].workspace = target_ws
+    let app = eng.app_prefs[idx].app_name.trim()
+    let moved_any = false
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].app_name.trim() == app && eng.windows[i].workspace != target_ws {
+            let old_ws = eng.windows[i].workspace
+            eng.windows[i].workspace = target_ws
+            eng.workspaces[target_ws - 1].focused_id = eng.windows[i].id
+            ensure_workspace_focus(mut eng, old_ws)
+            moved_any = true
+        }
+    }
+    if moved_any {
+        ensure_workspace_focus(mut eng, eng.active_workspace)
+        for w in 1..=WORKSPACE_COUNT {
+            revert_auto_split_if_single(mut eng, w)
+        }
+    }
+    true
+}
+
+pub fn toggle_app_pref_floating(mut eng: WmEngine, idx: u64) -> bool {
+    if idx >= eng.app_prefs.len() {
+        return false
+    }
+    let next_float = !eng.app_prefs[idx].floating
+    eng.app_prefs[idx].floating = next_float
+    let app = eng.app_prefs[idx].app_name.trim()
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].app_name.trim() == app {
+            eng.windows[i].floating = next_float
+        }
+    }
+    true
+}
+
 priv fn remember_app_pref(mut eng: WmEngine, app_name: str, ws: u64, floating: bool) {
     let target = app_name.trim()
     if target.is_empty() {
