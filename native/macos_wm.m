@@ -1197,13 +1197,8 @@ int32_t bs_commit_frame_batch(int32_t animate) {
         if (count <= 0) return 0;
 
         if (count == 2) bs_fit_settings_column();
-        bool arriving = false;
-        for (int i = 0; i < count; i++) {
-            BSWindowEntry *entry = bs_find_entry(g_staged_frames[i].handle);
-            if (entry && entry->newly_visible) arriving = true;
-        }
         double top = 0;
-        if (arriving) bs_get_screen_bounds(0, NULL, &top, NULL, NULL);
+        bs_get_screen_bounds(0, NULL, &top, NULL, NULL);
         bool allow_anim = (animate != 0) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         double px = 0.0, py = 0.0;
         bs_get_parking_point(&px, &py);
@@ -1276,12 +1271,10 @@ int32_t bs_commit_frame_batch(int32_t animate) {
                 cur = (BSRect){cx, cy, cw > 0.0 ? cw : entry->w, ch > 0.0 ? ch : entry->h};
             }
 
-            // A correctly reserved tile may be clamped below the menu bar.
-            // Preserve its accepted bounds instead of capturing it again.
-            if (arriving && !place_once && target.y < top && fabs(cur.y - top) <= BS_ANIM_EPS &&
-                fabs(cur.y + cur.h - target.y - target.h) <= BS_ANIM_EPS) {
-                target.h -= top - target.y;
-                target.y = top;
+            // macOS clamps standard windows below the menu bar. Preserve accepted
+            // bounds instead of re-capturing and zooming an already-placed tile.
+            if (!place_once) {
+                target = bs_clamp_target_to_menubar(cur, target, top, BS_ANIM_EPS);
             }
             if (bs_rect_approx_equal(cur, target, BS_ANIM_EPS)) {
                 bs_deactivate_anim_handle(handle);

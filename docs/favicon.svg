@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="30%" r="74%">
+      <stop offset="0%" stop-color="#270a10"/>
+      <stop offset="100%" stop-color="#090709"/>
+    </radialGradient>
+    <linearGradient id="slide-top" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d5e"/>
+      <stop offset="100%" stop-color="#c81d32"/>
+    </linearGradient>
+    <linearGradient id="slide-main" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff2e46"/>
+      <stop offset="100%" stop-color="#9e081a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ff1e38" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path d="M21.5 22q0-2.5 3-2.5h15q3 0 3 2.5Z" fill="url(#slide-top)" opacity="0.72"/>
+  <path d="M18.5 27q0-3 3.5-3h20q3.5 0 3.5 3Z" fill="url(#slide-top)" opacity="0.88"/>
+  <rect x="15.5" y="29" width="33" height="16.5" rx="5" fill="url(#slide-main)"/>
+</svg>

@@ -72,5 +72,22 @@ int main(void) {
     assert(!bs_is_near_parking(right, 1438.0, 898.0));
     assert(!bs_is_near_parking(full, 1438.0, 898.0));
 
+    // Menu-bar clamping on full-bleed targets should not trigger no-op animations
+    BSRect fb_target = {0.0, 0.0, 1512.0, 982.0};
+    BSRect fb_clamped = {0.0, 33.0, 1512.0, 949.0};
+    BSRect adjusted = bs_clamp_target_to_menubar(fb_clamped, fb_target, 33.0, 1.5);
+    assert(bs_rect_approx_equal(fb_clamped, adjusted, 1.5));
+
+    // Top vertical tile shifted below menu bar keeps its height
+    BSRect vtop_target = {0.0, 0.0, 1512.0, 489.0};
+    BSRect vtop_clamped = {0.0, 33.0, 1512.0, 489.0};
+    BSRect vtop_adj = bs_clamp_target_to_menubar(vtop_clamped, vtop_target, 33.0, 1.5);
+    assert(bs_rect_approx_equal(vtop_clamped, vtop_adj, 1.5));
+
+    // Manually moved window should still animate back to target
+    BSRect moved = {200.0, 200.0, 800.0, 600.0};
+    BSRect moved_adj = bs_clamp_target_to_menubar(moved, fb_target, 33.0, 1.5);
+    assert(!bs_rect_approx_equal(moved, moved_adj, 1.5));
+
     return 0;
 }

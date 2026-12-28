@@ -666,8 +666,11 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
         bloodslides.macos.HotkeyAction.None => {}
         bloodslides.macos.HotkeyAction.SwitchWorkspace { ws } => {
             sync_if_dirty(mut s)
+            let prev_ws = s.eng.active_workspace
             bloodslides.engine.switch_workspace(mut s.eng, ws)
-            apply_current_layout(mut s)
+            if s.eng.active_workspace != prev_ws || s.preview_active {
+                apply_current_layout(mut s)
+            }
             s.status_msg = "workspace $ws"
             show_ws_hud(s, ws_hud_summary(s))
         }
@@ -828,8 +831,11 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
         }
         Msg.SwitchWorkspace { ws } => {
             sync_and_apply(mut s, false)
+            let prev_ws = s.eng.active_workspace
             bloodslides.engine.switch_workspace(mut s.eng, ws)
-            apply_current_layout(mut s)
+            if s.eng.active_workspace != prev_ws || s.preview_active {
+                apply_current_layout(mut s)
+            }
             s.status_msg = "workspace $ws"
             show_ws_hud(s, ws_hud_summary(s))
         }
