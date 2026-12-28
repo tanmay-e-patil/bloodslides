@@ -56,7 +56,7 @@ int32_t bs_poll_hotkey(void);
 void bs_unregister_hotkeys(void);
 
 // Floating Hex-style workspace switch HUD
-void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len, const uint8_t *subtitle, int32_t subtitle_len);
+void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len, const uint8_t *subtitle, int32_t subtitle_len, int32_t theme_change);
 
 // macOS Menu Bar status item & theme state
 void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len);

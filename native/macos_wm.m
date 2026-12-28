@@ -162,12 +162,13 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
 @property NSInteger number;
 @property BOOL selected;
 @property BOOL occupied;
+@property BOOL clean;
 @end
 
 @implementation BSHudSlide
 - (void)drawRect:(NSRect)dirtyRect {
-    BOOL light = self.selected && g_theme_is_hex;
-    BOOL red = self.selected && !g_theme_is_hex;
+    BOOL light = self.selected && self.clean;
+    BOOL red = self.selected && !self.clean;
     BOOL solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
     NSRect glass = NSInsetRect(self.bounds, 0.5, 0.5);
     NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:glass xRadius:4 yRadius:4];
@@ -194,7 +195,7 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
     [digit drawAtPoint:NSMakePoint(round(NSMidX(glass) - size.width / 2),
                                    round(56 - size.height / 2)) withAttributes:attrs];
     if (self.occupied) {
-        NSColor *spot = self.selected || g_theme_is_hex ? ink : NSColor.systemRedColor;
+        NSColor *spot = self.selected || self.clean ? ink : NSColor.systemRedColor;
         [spot setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(16, 18, 8, 8)] fill];
     }
@@ -255,6 +256,8 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
     for (NSInteger i = 0; i < count; i++) {
         BSHudSlide *slide = _slides[(NSUInteger)i];
         NSInteger ws = slide.number;
+        [slide.layer removeAnimationForKey:@"themeShake"];
+        slide.clean = g_theme_is_hex;
         slide.selected = ws == active;
         slide.occupied = (ws >= 1 && ws <= 63) && ((mask & (1ULL << (uint64_t)(ws - 1))) != 0);
         slide.needsDisplay = YES;
@@ -2432,7 +2435,6 @@ void bs_set_theme(int32_t is_hex, int32_t mode_code) {
             if (g_status_item != nil && g_status_item.button != nil && (iconChanged || g_status_item.button.image == nil)) {
                 g_status_item.button.image = bs_menubar_icon(g_theme_is_hex);
             }
-            for (NSView *slide in g_hud_view.subviews) slide.needsDisplay = YES;
             bs_sync_theme_menu_items();
         }
     });
@@ -2578,7 +2580,7 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
     });
 }
 
-void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len, const uint8_t *subtitle, int32_t subtitle_len) {
+void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len, const uint8_t *subtitle, int32_t subtitle_len, int32_t theme_change) {
     NSArray<NSNumber *> *tray = bs_parse_tray_csv(tray_csv, tray_len, active_ws);
     NSString *subStr = @"";
     if (subtitle != NULL && subtitle_len > 0) {
@@ -2635,6 +2637,25 @@ void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint
 
             g_hud_generation++;
             uint64_t my_gen = g_hud_generation;
+
+            if (theme_change && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+                // Start in the outgoing palette and switch at the first big swing.
+                for (BSHudSlide *slide in g_hud_view.subviews) {
+                    slide.clean = !g_theme_is_hex;
+                    CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+                    shake.values = @[@0, @0, @-5, @6, @-4, @3, @-1, @0];
+                    shake.duration = 0.49;
+                    shake.calculationMode = kCAAnimationCubic;
+                    [slide.layer addAnimation:shake forKey:@"themeShake"];
+                }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 160 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                    if (g_hud_generation != my_gen) return;
+                    for (BSHudSlide *slide in g_hud_view.subviews) {
+                        slide.clean = g_theme_is_hex;
+                        slide.needsDisplay = YES;
+                    }
+                });
+            }
 
             [g_hud_panel setAlphaValue:1.0];
             [g_hud_panel orderFrontRegardless];

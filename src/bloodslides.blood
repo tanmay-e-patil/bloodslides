@@ -618,9 +618,14 @@ priv fn sync_theme(mut s: AppState, force_native: bool) needs { bloodslides.maco
     let next_hex = bloodslides.config.resolve_clean_theme(s.cfg.theme, hour)
     let mode_idx = theme_mode_to_index(s.cfg.theme.mode).to_i32()
     if force_native || next_hex != s.is_hex_theme || hour != s.local_hour {
+        let changed = next_hex != s.is_hex_theme
         s.local_hour = hour
         s.is_hex_theme = next_hex
         bloodslides.macos.MacWm.set_theme(if next_hex { 1 } else { 0 }, mode_idx)
+        if changed {
+            let label = if next_hex { "Clean theme" } else { "Blood theme" }
+            bloodslides.macos.show_hud(s.eng.active_workspace, occupied_mask(s.eng), tray_csv(s.eng), label, true)
+        }
     }
 }
 
@@ -743,7 +748,7 @@ priv fn tray_csv(eng: bloodslides.engine.WmEngine) -> str {
 
 priv fn show_ws_hud(s: AppState, subtitle: str) needs { bloodslides.macos.MacWm } {
     let mask = occupied_mask(s.eng)
-    bloodslides.macos.show_hud(s.eng.active_workspace, mask, tray_csv(s.eng), subtitle)
+    bloodslides.macos.show_hud(s.eng.active_workspace, mask, tray_csv(s.eng), subtitle, false)
 }
 
 priv fn slide_key(ws: u64) -> str {
