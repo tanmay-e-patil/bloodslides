@@ -74,6 +74,8 @@ pub extern service MacWm {
     fn set_slide_muted(muted: i32) = "bs_set_slide_muted"
     fn set_theme(is_hex: i32, mode_code: i32) = "bs_set_theme"
     fn local_hour() -> i32 = "bs_local_hour"
+    fn launch_at_login_state() -> i32 = "bs_launch_at_login_state"
+    fn set_launch_at_login(enabled: i32) -> i32 = "bs_set_launch_at_login"
 }
 
 pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {

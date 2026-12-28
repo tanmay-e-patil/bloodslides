@@ -26,6 +26,7 @@ pub enum Msg {
     RefreshNow
     ToggleFullBleed
     ToggleSlideMute
+    ToggleLaunchAtLogin
     AdjustGap { delta: i64 }
     AdjustTop { delta: i64 }
     AdjustBottom { delta: i64 }
@@ -70,6 +71,7 @@ pub struct AppState {
     pub preview_active: bool
     pub local_hour: i64
     pub is_hex_theme: bool
+    pub launch_at_login: bool
     pub trackpad_conflict: i32
     pub expanded_key_picker: i64
     pub show_letter_slides: bool
@@ -1123,6 +1125,18 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             bloodslides.macos.MacWm.set_slide_muted(if s.cfg.mute_slide_sound { 1 } else { 0 })
             persist_config(mut s)
         }
+        Msg.ToggleLaunchAtLogin => {
+            let want: i32 = if s.launch_at_login { 0 } else { 1 }
+            let actual = bloodslides.macos.MacWm.set_launch_at_login(want) != 0
+            s.launch_at_login = actual
+            if want == 1 && !actual {
+                s.status_msg = "Launch at login requires bloodslides.app"
+            } else if actual {
+                s.status_msg = "enabled launch at login"
+            } else {
+                s.status_msg = "disabled launch at login"
+            }
+        }
         Msg.ToggleFullBleed => {
             s.cfg.padding.full_bleed = !s.cfg.padding.full_bleed
             apply_current_layout(mut s)
@@ -1937,6 +1951,8 @@ priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
 
     v.col("sound_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         draw_switch_row(mut v, "mute_slide_sw", "Mute slide sound", s.cfg.mute_slide_sound, Msg.ToggleSlideMute, st)
+        ui.kit.divider_h(mut v, "sound_login_div", .Dark)
+        draw_switch_row(mut v, "launch_login_sw", "Launch at login", s.launch_at_login, Msg.ToggleLaunchAtLogin, st)
     }
 
     v.col("sched_card", ui.Box { gap: 12.0, style: st.card }) { mut v =>
@@ -2012,6 +2028,7 @@ pub fn main() -> u8 {
         let initial_hour = bloodslides.macos.MacWm.local_hour().to_i64()
         let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
         let initial_tp_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+        let initial_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
         let state = AppState {
             controls_visible: !trusted,
             eng: move eng,
@@ -2030,6 +2047,7 @@ pub fn main() -> u8 {
             preview_active: false,
             local_hour: initial_hour,
             is_hex_theme: initial_hex,
+            launch_at_login: initial_login,
             trackpad_conflict: initial_tp_conflict,
             expanded_key_picker: -1,
             show_letter_slides: false,

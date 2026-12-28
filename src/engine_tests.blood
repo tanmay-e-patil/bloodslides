@@ -566,10 +566,10 @@ test "theme_schedule_after_midnight_and_overnight" {
 }
 
 test "theme_config_json_defaults_and_roundtrip" {
-    // Existing configs without a theme field decode cleanly with Blood default.
+    // Existing configs without a theme field decode cleanly with Evening Auto default.
     let legacy = std.json.decode<bloodslides.config.WmConfig>("{\"padding\":{\"inner_gap\":8},\"default_monocle\":true,\"rules\":[]}")?
-    assert legacy.theme.mode == "blood"
-    assert legacy.theme.blood_start_hour == 0
+    assert legacy.theme.mode == "auto"
+    assert legacy.theme.blood_start_hour == 18
     assert legacy.theme.blood_end_hour == 6
 
     let cfg = bloodslides.config.default_config()

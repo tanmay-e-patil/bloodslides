@@ -65,6 +65,10 @@ void bs_set_slide_muted(int32_t muted);
 void bs_set_theme(int32_t is_hex, int32_t mode_code);
 int32_t bs_local_hour(void);
 
+// Launch at login (SMAppService)
+int32_t bs_launch_at_login_state(void);
+int32_t bs_set_launch_at_login(int32_t enabled);
+
 #ifdef __cplusplus
 }
 #endif

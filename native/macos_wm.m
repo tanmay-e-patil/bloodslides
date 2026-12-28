@@ -8,6 +8,7 @@
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <pthread.h>
 #import <os/log.h>
 #import <string.h>
@@ -2529,4 +2530,29 @@ void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint
             });
         }
     });
+}
+
+int32_t bs_launch_at_login_state(void) {
+    @autoreleasepool {
+        if (@available(macOS 13.0, *)) {
+            SMAppServiceStatus st = [SMAppService mainAppService].status;
+            return (st == SMAppServiceStatusEnabled) ? 1 : 0;
+        }
+        return 0;
+    }
+}
+
+int32_t bs_set_launch_at_login(int32_t enabled) {
+    @autoreleasepool {
+        if (@available(macOS 13.0, *)) {
+            SMAppService *svc = [SMAppService mainAppService];
+            NSError *err = nil;
+            BOOL ok = enabled ? [svc registerAndReturnError:&err] : [svc unregisterAndReturnError:&err];
+            if (!ok && err != nil) {
+                os_log_error(OS_LOG_DEFAULT, "Bloodslides launch-at-login (%d) failed: %{public}@", enabled, err.localizedDescription);
+            }
+            return (svc.status == SMAppServiceStatusEnabled) ? 1 : 0;
+        }
+        return 0;
+    }
 }

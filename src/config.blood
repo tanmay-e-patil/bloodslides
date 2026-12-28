@@ -19,8 +19,8 @@ pub struct AppRule {
 
 @derive(std.Json, Eq)
 pub struct ThemeConfig {
-    pub mode: str = "blood"
-    pub blood_start_hour: i64 = 0
+    pub mode: str = "auto"
+    pub blood_start_hour: i64 = 18
     pub blood_end_hour: i64 = 6
 }
 
