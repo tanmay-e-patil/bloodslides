@@ -888,6 +888,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 if code == 301 {
                     s.controls_visible = true
                     s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
+                    bloodslides.macos.MacWm.raise_controls_window()
                     continue
                 }
                 if code == 302 {
@@ -1781,6 +1782,9 @@ pub fn main() -> u8 {
             sync_and_apply(mut state, false)
         }
         refresh_menubar(state)
+        if state.controls_visible {
+            bloodslides.macos.MacWm.raise_controls_window()
+        }
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()

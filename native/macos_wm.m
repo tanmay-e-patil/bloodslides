@@ -253,6 +253,32 @@ static void bs_sync_theme_menu_items(void) {
     }
 }
 
+static void bs_apply_controls_window_style(BOOL bring_to_front) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.title isEqualToString:@"bloodslides"]) continue;
+        if (window.level != NSFloatingWindowLevel) {
+            [window setLevel:NSFloatingWindowLevel];
+        }
+        [window setHidesOnDeactivate:NO];
+        if (bring_to_front) {
+            if (window.isMiniaturized) [window deminiaturize:nil];
+            [NSApp activateIgnoringOtherApps:YES];
+            if (window.isVisible) {
+                [window makeKeyAndOrderFront:nil];
+            }
+        }
+        break;
+    }
+}
+
+void bs_raise_controls_window(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            bs_apply_controls_window_style(YES);
+        }
+    });
+}
+
 @implementation BSMenuTarget
 
 - (void)onSelectWorkspace:(NSMenuItem *)sender {
@@ -306,15 +332,7 @@ static void bs_sync_theme_menu_items(void) {
 - (void)onOpenApp:(id)sender {
     (void)sender;
     bs_push_hotkey_event(301);
-    [NSApp activateIgnoringOtherApps:YES];
-    for (NSWindow *window in NSApp.windows) {
-        if (![window.title isEqualToString:@"bloodslides"]) continue;
-        if (window.isMiniaturized) [window deminiaturize:nil];
-        if (window.isVisible) {
-            [window makeKeyAndOrderFront:nil];
-            break;
-        }
-    }
+    bs_apply_controls_window_style(YES);
 }
 
 - (void)onRestoreAll:(id)sender {

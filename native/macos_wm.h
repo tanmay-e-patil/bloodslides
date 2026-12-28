@@ -60,6 +60,7 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 
 // macOS Menu Bar status item & theme state
 void bs_update_menubar(int32_t active_ws, int32_t occupied_mask);
+void bs_raise_controls_window(void);
 void bs_set_slide_muted(int32_t muted);
 void bs_set_theme(int32_t is_hex, int32_t mode_code);
 int32_t bs_local_hour(void);

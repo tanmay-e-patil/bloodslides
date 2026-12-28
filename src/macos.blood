@@ -68,6 +68,7 @@ pub extern service MacWm {
     fn unregister_hotkeys() = "bs_unregister_hotkeys"
     fn show_workspace_hud(active_ws: i32, occupied_mask: i32, @ptr subtitle: [u8], subtitle_len: i32) = "bs_show_workspace_hud"
     fn update_menubar(active_ws: i32, occupied_mask: i32) = "bs_update_menubar"
+    fn raise_controls_window() = "bs_raise_controls_window"
     fn set_slide_muted(muted: i32) = "bs_set_slide_muted"
     fn set_theme(is_hex: i32, mode_code: i32) = "bs_set_theme"
     fn local_hour() -> i32 = "bs_local_hour"
