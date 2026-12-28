@@ -653,6 +653,14 @@ priv fn managed_count_in_ws(eng: WmEngine, ws: u64) -> u64 {
     count
 }
 
+priv fn auto_split_if_multi(mut eng: WmEngine, ws: u64) {
+    let idx = clamp_ws(ws) - 1
+    if managed_count_in_ws(eng, ws) >= 2 && eng.workspaces[idx].layout == LayoutMode.Monocle {
+        eng.workspaces[idx].layout = LayoutMode.TileHorizontal
+        eng.workspaces[idx].auto_split = true
+    }
+}
+
 priv fn revert_auto_split_if_single(mut eng: WmEngine, ws: u64) {
     let idx = clamp_ws(ws) - 1
     if eng.workspaces[idx].auto_split && managed_count_in_ws(eng, ws) <= 1 {
@@ -749,7 +757,7 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
 
     // Update existing windows or register new ones
     let active_ws = clamp_ws(eng.active_workspace)
-    let unassigned_added_to_active = false
+    let added_managed_ws: Set<u64> = Set.new()
     let follow_ws: u64 = 0
     let follow_win_id: u64 = 0
     let follow_win_is_new = false
@@ -784,7 +792,6 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
         } else {
             let target_ws: u64 = active_ws
             let is_float = false
-            let was_unassigned = false
             if match_rule(snapshots[i].app_name, rules) is .Some(rule) {
                 target_ws = clamp_ws(rule.workspace)
                 is_float = rule.floating
@@ -793,7 +800,6 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 is_float = pref.floating
             } else {
                 target_ws = active_ws
-                was_unassigned = true
             }
             eng.windows.push(ManagedWindow {
                 id: snap_id,
@@ -805,8 +811,8 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
                 parked: target_ws != active_ws,
                 last_frame: snapshots[i].frame,
             })
-            if was_unassigned && !is_float {
-                unassigned_added_to_active = true
+            if !is_float {
+                added_managed_ws.insert(target_ws)
             }
             let ws_idx = target_ws - 1
             if snapshots[i].is_focused || eng.workspaces[ws_idx].focused_id == 0 {
@@ -836,13 +842,11 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
         eng.workspaces[ws - 1].focused_id = saved_focus
     }
 
-    // Auto-split the active workspace when a new unassigned app joins existing window(s)
-    let active_idx = active_ws - 1
-    if unassigned_added_to_active && managed_count_in_ws(eng, active_ws) >= 2 && eng.workspaces[active_idx].layout == LayoutMode.Monocle {
-        eng.workspaces[active_idx].layout = LayoutMode.TileHorizontal
-        eng.workspaces[active_idx].auto_split = true
-    }
+    // Auto-split any workspace where a new managed window joins existing window(s)
     for ws in 1..=WORKSPACE_COUNT {
+        if added_managed_ws.contains(ws) {
+            auto_split_if_multi(mut eng, ws)
+        }
         revert_auto_split_if_single(mut eng, ws)
     }
 
@@ -919,6 +923,9 @@ pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) 
     eng.workspaces[ws - 1].focused_id = win_id
     sync_workspace_tree(mut eng, old_ws)
     sync_workspace_tree(mut eng, ws)
+    if !is_flt {
+        auto_split_if_multi(mut eng, ws)
+    }
     ensure_workspace_focus(mut eng, old_ws)
     revert_auto_split_if_single(mut eng, old_ws)
     true
@@ -1026,11 +1033,11 @@ pub fn launch_preview_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bl
         return []
     }
     if match_rule(name, rules) is .Some(rule) {
-        if rule.floating || clamp_ws(rule.workspace) != eng.active_workspace || eng.workspaces[eng.active_workspace - 1].layout == LayoutMode.Monocle {
+        if rule.floating || clamp_ws(rule.workspace) != eng.active_workspace {
             return []
         }
     } else if match_app_pref(name, eng.app_prefs) is .Some(pref) {
-        if pref.floating || clamp_ws(pref.workspace) != eng.active_workspace || eng.workspaces[eng.active_workspace - 1].layout == LayoutMode.Monocle {
+        if pref.floating || clamp_ws(pref.workspace) != eng.active_workspace {
             return []
         }
     }

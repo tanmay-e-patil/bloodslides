@@ -22,6 +22,7 @@ test "monocle_first_maximizes_all_active_windows_with_padding" {
         make_snap(20, "Notes", "Todo", false),
     ]
     let _ = sync_windows(mut eng, snaps, rules)
+    set_active_layout(mut eng, LayoutMode.Monocle)
     let screen = bloodslides.macos.Rect { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
     let pad = bloodslides.config.Padding { top: 10, bottom: 10, left: 12, right: 12, inner_gap: 8, full_bleed: false }
     let ops = compute_layout_ops(eng, screen, pad)
@@ -134,7 +135,7 @@ test "config_json_roundtrip" {
     let cfg = bloodslides.config.default_config()
     let encoded = std.json.encode(cfg)
     let decoded = std.json.decode<bloodslides.config.WmConfig>(encoded)?
-    assert decoded.default_monocle == true
+    assert decoded.default_monocle == false
     assert decoded.rules.len() == cfg.rules.len()
     assert decoded.padding.inner_gap == 8
 }
@@ -381,6 +382,61 @@ test "new_unassigned_app_opens_and_splits_in_active_workspace" {
     let _ = sync_windows(mut eng, after_close, rules)
     assert workspace_window_count(eng, 3) == 1
     assert workspace_layout(eng, 3) == LayoutMode.Monocle
+}
+
+test "second_window_of_ruled_or_remembered_app_auto_splits_in_same_slide" {
+    let eng = new_engine(true)
+    let rules: Vec<bloodslides.config.AppRule> = [
+        bloodslides.config.AppRule { app_name: "Finder", workspace: 15, floating: false },
+    ]
+    let first: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Finder", "Home", true),
+    ]
+    let _ = sync_windows(mut eng, first, rules)
+    assert eng.active_workspace == 15
+    assert workspace_layout(eng, 15) == LayoutMode.Monocle
+
+    // Creating a second Finder window in the same slide should auto-split instead of stacking
+    let two_finders: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Finder", "Home", false),
+        make_snap(20, "Finder", "Downloads", true),
+    ]
+    let changed = sync_windows(mut eng, two_finders, rules)
+    assert changed
+    assert workspace_window_count(eng, 15) == 2
+    assert workspace_layout(eng, 15) == LayoutMode.TileHorizontal
+
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1004.0, h: 800.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 4, full_bleed: true }
+    let ops = compute_layout_ops(eng, screen, pad)
+    assert ops.len() == 4
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 500.0, h: 800.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 504.0, y: 0.0, w: 500.0, h: 800.0 } }
+
+    // Closing the second Finder window reverts slide 15 back to Monocle
+    let _ = sync_windows(mut eng, [make_snap(10, "Finder", "Home", true)], rules)
+    assert workspace_layout(eng, 15) == LayoutMode.Monocle
+
+    // Previewing a second Finder launch on active Monocle slide 15 reserves its split column
+    let preview = launch_preview_ops(eng, screen, pad, "Finder", rules, 0.0)
+    assert preview.len() == 1
+    assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 500.0, h: 800.0 } }
+}
+
+test "moving_window_onto_occupied_monocle_slide_auto_splits" {
+    let eng = new_engine(true)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Finder", "Home", true),
+        make_snap(20, "Notes", "Todo", false),
+    ], [
+        bloodslides.config.AppRule { app_name: "Finder", workspace: 15, floating: false },
+    ])
+    assert workspace_layout(eng, 15) == LayoutMode.Monocle
+
+    let moved = move_window_to_workspace(mut eng, 20, 15)
+    assert moved
+    assert workspace_window_count(eng, 15) == 2
+    assert workspace_layout(eng, 15) == LayoutMode.TileHorizontal
 }
 
 test "new_unassigned_app_in_empty_active_workspace_stays_monocle_until_second" {
