@@ -51,7 +51,10 @@ static AVAudioPCMBuffer *bs_make_tray_sound(AVAudioPCMBuffer *slide) {
 static BOOL bs_load_slide_audio(void) {
     if (bs_audio_engine) return YES;
     NSBundle *bundle = NSBundle.mainBundle;
-    NSURL *url = [bundle URLForResource:@"slide" withExtension:@"wav"];
+    NSURL *url = [bundle URLForResource:@"slide" withExtension:@"m4a"];
+    if (!url) {
+        url = [bundle URLForResource:@"slide" withExtension:@"wav"];
+    }
     if (!url) {
         url = [bundle.executableURL.URLByDeletingLastPathComponent
             URLByAppendingPathComponent:@"assets/slide.wav"];

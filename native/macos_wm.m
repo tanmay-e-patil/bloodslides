@@ -837,8 +837,25 @@ static void bs_window_changed(AXObserverRef observer, AXUIElementRef element,
         bs_schedule_retry(0.08);
 }
 
+static pid_t g_settings_pid = 0;
+
+static bool bs_is_own_pid(pid_t pid) {
+    if (pid <= 0) return true;
+    if (pid == getpid()) return true;
+    if (g_settings_pid > 0 && pid == g_settings_pid) return true;
+    return false;
+}
+
+static bool bs_is_own_app(NSRunningApplication *app) {
+    if (app == nil) return true;
+    if (bs_is_own_pid(app.processIdentifier)) return true;
+    NSString *bid = app.bundleIdentifier;
+    if (bid != nil && [bid isEqualToString:@"com.bloodslides.app"]) return true;
+    return false;
+}
+
 static void bs_observe_app(pid_t pid) {
-    if (pid <= 0 || pid == getpid()) return;
+    if (bs_is_own_pid(pid)) return;
     for (int32_t i = 0; i < g_observer_count; i++) {
         if (g_observers[i].pid == pid) return;
     }
@@ -939,7 +956,7 @@ int32_t bs_refresh_windows(void) {
         if (filter_owners && ![owners containsObject:@(front_pid)]) front_pid = -1;
         bs_observe_app(front_pid);
         uint64_t focused_handle = 0;
-        if (front_pid > 0 && front_pid != self_pid) {
+        if (front_pid > 0 && !bs_is_own_pid(front_pid)) {
             AXUIElementRef front_ax = AXUIElementCreateApplication(front_pid);
             if (front_ax != NULL) {
                 CFTypeRef focused_win = NULL;
@@ -967,7 +984,7 @@ int32_t bs_refresh_windows(void) {
         });
 
         NSMutableSet<NSNumber *> *observed_pids = [NSMutableSet set];
-        if (front_pid > 0 && front_pid != self_pid) [observed_pids addObject:@(front_pid)];
+        if (front_pid > 0 && !bs_is_own_pid(front_pid)) [observed_pids addObject:@(front_pid)];
 
         NSArray<NSRunningApplication *> *apps = [ws runningApplications];
         for (NSRunningApplication *app in apps) {
@@ -975,8 +992,9 @@ int32_t bs_refresh_windows(void) {
             // Filter by PID & visible window ownership FIRST to avoid LaunchServices XPC
             // round-trips (_LSCopyApplicationInformation) on hundreds of background daemons.
             pid_t pid = app.processIdentifier;
-            if (pid == self_pid || pid <= 0) continue;
+            if (bs_is_own_pid(pid)) continue;
             if (filter_owners && ![owners containsObject:@(pid)]) continue;
+            if (bs_is_own_app(app)) continue;
             if (app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
             if (app.isHidden) continue;
 
@@ -2367,7 +2385,7 @@ int32_t bs_register_hotkeys(void) {
                         bs_stop_launch_probe();
                     }
                 }
-                if (app.processIdentifier == getpid() ||
+                if (bs_is_own_app(app) ||
                     app.activationPolicy != NSApplicationActivationPolicyRegular) return;
                 if ([note.name isEqual:NSWorkspaceWillLaunchApplicationNotification] ||
                     [note.name isEqual:NSWorkspaceDidLaunchApplicationNotification] ||
@@ -2818,7 +2836,6 @@ static int g_ipc_server_fd = -1;
 static dispatch_source_t g_ipc_accept_src = nil;
 static char g_ipc_sock_path[256] = {0};
 
-static pid_t g_settings_pid = 0;
 static BOOL g_settings_visible = NO;
 static uint64_t g_prewarm_reap_gen = 0;
 static dispatch_source_t g_settings_proc_src = nil;

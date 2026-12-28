@@ -21,7 +21,7 @@ Package {
         macos: Link {
             c_sources: ["native/macos_wm.m"]
             include_dirs: ["native"]
-            c_flags: ["-fobjc-arc"]
+            c_flags: ["-fobjc-arc", "-Oz"]
             frameworks: ["ApplicationServices", "AVFoundation", "Carbon", "Cocoa", "CoreGraphics", "IOKit", "QuartzCore", "ScreenCaptureKit", "ServiceManagement"]
         }
     }

@@ -4,12 +4,16 @@ set -eu
 BLOOD="${BLOOD:-$HOME/.blood/bin/blood}"
 APP_DIR="bloodslides.app"
 
-"$BLOOD" build bloodslides.main --release -o ./bloodslides
+"$BLOOD" build bloodslides.main --release --opt z --lto full -o ./bloodslides
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp ./bloodslides "$APP_DIR/Contents/MacOS/bloodslides"
-cp assets/slide.wav "$APP_DIR/Contents/Resources/"
+if command -v afconvert >/dev/null 2>&1; then
+    afconvert -f m4af -d aac -b 192000 assets/slide.wav "$APP_DIR/Contents/Resources/slide.m4a"
+else
+    cp assets/slide.wav "$APP_DIR/Contents/Resources/"
+fi
 
 # Render the same artwork for Finder, Dock, and Retina displays.
 icon_tmp=$(mktemp -d)
