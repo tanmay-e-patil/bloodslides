@@ -100,95 +100,108 @@ void bs_drain_wake_fd(void) {
 }
 
 enum { BSHudCount = 9 };
-static int32_t g_initial_workspace = 1;
-static const CGFloat BSHudCellSize = 30.0;
-static const CGFloat BSHudStep = 34.0;
-static const CGFloat BSHudPadding = 6.0;
+static const CGFloat BSHudWidth = 40;
+static const CGFloat BSHudHeight = 74;
+static const CGFloat BSHudStep = 32;
+static const CGFloat BSHudLift = 14;
+static const CGFloat BSHudPadding = 8;
 
 static BOOL g_theme_is_hex = NO;
 static int32_t g_theme_mode_code = 0;
 
+@interface BSHudSlide : NSView
+@property NSInteger number;
+@property BOOL selected;
+@property BOOL occupied;
+@end
+
+@implementation BSHudSlide
+- (void)drawRect:(NSRect)dirtyRect {
+    BOOL light = self.selected && g_theme_is_hex;
+    BOOL red = self.selected && !g_theme_is_hex;
+    BOOL solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    NSRect glass = NSInsetRect(self.bounds, 0.5, 0.5);
+    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:glass xRadius:4 yRadius:4];
+    NSColor *base = light ? NSColor.whiteColor : red
+        ? [NSColor colorWithSRGBRed:0.86 green:0.01 blue:0.08 alpha:1]
+        : [NSColor colorWithSRGBRed:0.09 green:0.09 blue:0.12 alpha:1];
+    NSColor *top = [base blendedColorWithFraction:0.16 ofColor:NSColor.whiteColor];
+    NSGradient *tint = [[NSGradient alloc] initWithStartingColor:[top colorWithAlphaComponent:solid ? 1 : 0.96]
+                                                   endingColor:[base colorWithAlphaComponent:solid ? 1 : 0.82]];
+    [tint drawInBezierPath:edge angle:-90];
+    [[NSColor colorWithWhite:1 alpha:self.selected ? 0.86 : 0.45] setStroke];
+    [edge stroke];
+
+    // Frosted writing area above the specimen.
+    [[NSColor colorWithWhite:1 alpha:0.16] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4, 44, 32, 25) xRadius:2 yRadius:2] fill];
+    NSColor *ink = light ? NSColor.blackColor : NSColor.whiteColor;
+    NSString *digit = [NSString stringWithFormat:@"%ld", (long)self.number];
+    NSDictionary *attrs = @{
+        NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: [ink colorWithAlphaComponent:self.selected || self.occupied ? 1 : 0.68]
+    };
+    NSSize size = [digit sizeWithAttributes:attrs];
+    [digit drawAtPoint:NSMakePoint(round(NSMidX(glass) - size.width / 2),
+                                   round(56 - size.height / 2)) withAttributes:attrs];
+    if (self.occupied) {
+        NSColor *spot = self.selected || g_theme_is_hex ? ink : NSColor.systemRedColor;
+        [spot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(16, 18, 8, 8)] fill];
+    }
+}
+@end
+
 @interface BSHudView : NSView
-- (void)applyThemeHex:(BOOL)isHex;
 - (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask;
 @end
 
 @implementation BSHudView {
-    NSView *_selection;
-    NSTextField *_digits[BSHudCount];
-    BOOL _isHex;
+    BSHudSlide *_slides[BSHudCount];
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
-
-    _isHex = g_theme_is_hex;
-    NSRect cell = NSMakeRect(BSHudPadding, BSHudPadding, BSHudCellSize, BSHudCellSize);
-    NSRect markerFrame = NSOffsetRect(cell, (g_initial_workspace - 1) * BSHudStep, 0);
-    // Keep one glass surface. The moving tint belongs to its foreground content.
-    _selection = [[NSView alloc] initWithFrame:markerFrame];
-    _selection.wantsLayer = YES;
-    _selection.layer.cornerRadius = 4.0;
-    [self applyThemeHex:_isHex];
-    [self addSubview:_selection];
-
+    self.wantsLayer = YES;
     for (int i = 0; i < BSHudCount; i++) {
-        NSTextField *label = [NSTextField labelWithString:[NSString stringWithFormat:@"%d", i + 1]];
-        label.font = [NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightMedium];
-        label.alignment = NSTextAlignmentCenter;
-        [label sizeToFit];
-        CGFloat height = NSHeight(label.frame);
-        label.frame = NSMakeRect(NSMinX(cell) + i * BSHudStep, round(NSMidY(cell) - height / 2),
-                                 BSHudCellSize, height);
-        [self addSubview:label];
-        _digits[i] = label;
+        NSRect rect = NSMakeRect(BSHudPadding + i * BSHudStep, BSHudPadding, BSHudWidth, BSHudHeight);
+        BSHudSlide *slide = [[BSHudSlide alloc] initWithFrame:rect];
+        slide.number = i + 1;
+        slide.wantsLayer = YES;
+        slide.layer.shadowOpacity = 0.42;
+        slide.layer.shadowOffset = CGSizeMake(0, -2);
+        slide.layer.shadowRadius = 3;
+        [self addSubview:slide];
+        _slides[i] = slide;
     }
     return self;
 }
 
-- (void)applyThemeHex:(BOOL)isHex {
-    _isHex = isHex;
-    if (isHex) {
-        _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:0.93 green:0.94 blue:0.96 alpha:0.92].CGColor;
-    } else {
-        _selection.layer.backgroundColor = [NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.06 alpha:0.85].CGColor;
-    }
-}
-
-- (void)slideSelectionToX:(CGFloat)x {
-    if (NSMinX(_selection.frame) == x) return;
-
-    // Retarget from the visible position when another shortcut interrupts a slide.
-    CALayer *layer = _selection.layer;
-    CGFloat start = (layer.presentationLayer ?: layer).position.x;
-    [_selection setFrameOrigin:NSMakePoint(x, BSHudPadding)];
-    [layer removeAnimationForKey:@"workspaceSlide"];
-    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
-
-    CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:@"position.x"];
-    slide.fromValue = @(start);
-    slide.toValue = @(layer.position.x);
-    slide.duration = 0.18;
-    slide.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    [layer addAnimation:slide forKey:@"workspaceSlide"];
-}
-
 - (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask {
-    _selection.hidden = active < 1 || active > BSHudCount;
+    BOOL reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     for (int i = 0; i < BSHudCount; i++) {
-        NSTextField *label = _digits[i];
-        if (i + 1 == active) {
-            [self slideSelectionToX:NSMinX(label.frame)];
-            label.textColor = _isHex
-                ? [NSColor colorWithSRGBRed:0.05 green:0.05 blue:0.07 alpha:1.0]
-                : NSColor.whiteColor;
-        } else {
-            label.textColor = (mask & (1 << i)) ? NSColor.labelColor : NSColor.secondaryLabelColor;
-        }
+        BSHudSlide *slide = _slides[i];
+        slide.selected = slide.number == active;
+        slide.occupied = (mask & (1 << i)) != 0;
+        slide.needsDisplay = YES;
+        CALayer *layer = slide.layer;
+        // Stack both sides toward the selected slide so its edges stay exposed.
+        layer.zPosition = BSHudCount - labs(slide.number - active);
+        CGFloat y = BSHudPadding + (slide.selected ? BSHudLift : 0);
+        if (NSMinY(slide.frame) == y) continue;
+        CGFloat start = (layer.presentationLayer ?: layer).position.y;
+        [slide setFrameOrigin:NSMakePoint(NSMinX(slide.frame), y)];
+        [layer removeAnimationForKey:@"lift"];
+        if (reduceMotion) continue;
+        CABasicAnimation *lift = [CABasicAnimation animationWithKeyPath:@"position.y"];
+        lift.fromValue = @(start);
+        lift.toValue = @(layer.position.y);
+        lift.duration = 0.18;
+        lift.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [layer addAnimation:lift forKey:@"lift"];
     }
 }
-
 @end
 
 static NSPanel *g_hud_panel = nil;
@@ -2046,9 +2059,7 @@ void bs_set_theme(int32_t is_hex, int32_t mode_code) {
             if (g_status_item != nil && g_status_item.button != nil && (iconChanged || g_status_item.button.image == nil)) {
                 g_status_item.button.image = bs_menubar_icon(g_theme_is_hex);
             }
-            if (g_hud_view != nil) {
-                [g_hud_view applyThemeHex:g_theme_is_hex];
-            }
+            for (NSView *slide in g_hud_view.subviews) slide.needsDisplay = YES;
             bs_sync_theme_menu_items();
         }
     });
@@ -2066,7 +2077,6 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
             if (g_status_item == nil) {
                 // The UI host can promote the app to a regular Dock application.
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-                g_initial_workspace = active_ws;
                 NSBundle *bundle = NSBundle.mainBundle;
                 NSURL *soundURL = [bundle URLForResource:@"slide" withExtension:@"wav"];
                 if (!soundURL) {
@@ -2210,9 +2220,8 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
-            const CGFloat hudH = BSHudCellSize + 2 * BSHudPadding;
-            const CGFloat hudW = hudH + (BSHudCount - 1) * BSHudStep;
-            const CGFloat cornerRadius = 6.0;
+            const CGFloat hudH = BSHudHeight + BSHudLift + 2 * BSHudPadding;
+            const CGFloat hudW = BSHudWidth + (BSHudCount - 1) * BSHudStep + 2 * BSHudPadding;
 
             NSScreen *screen = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
             NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
@@ -2228,7 +2237,7 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                                   defer:NO];
                 [panel setOpaque:NO];
                 [panel setBackgroundColor:[NSColor clearColor]];
-                [panel setHasShadow:YES];
+                [panel setHasShadow:NO];
                 [panel setLevel:NSStatusWindowLevel];
                 [panel setIgnoresMouseEvents:YES];
                 [panel setHidesOnDeactivate:NO];
@@ -2240,29 +2249,7 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                 BSHudView *view = [[BSHudView alloc] initWithFrame:localBounds];
                 view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
-                NSView *rootView = nil;
-#if defined(__MAC_26_0)
-                if (@available(macOS 26.0, *)) {
-                    NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localBounds];
-                    glass.cornerRadius = cornerRadius;
-                    // AppKit adapts foreground content to the backdrop inside the glass.
-                    glass.contentView = view;
-                    rootView = glass;
-                }
-#endif
-                if (rootView == nil) {
-                    NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:localBounds];
-                    vev.material = NSVisualEffectMaterialHUDWindow;
-                    vev.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-                    vev.state = NSVisualEffectStateActive;
-                    vev.wantsLayer = YES;
-                    vev.layer.cornerRadius = cornerRadius;
-                    vev.layer.masksToBounds = YES;
-                    [vev addSubview:view];
-                    rootView = vev;
-                }
-
-                [panel setContentView:rootView];
+                panel.contentView = view;
 
                 g_hud_panel = panel;
                 g_hud_view = view;
@@ -2270,13 +2257,6 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                 [g_hud_panel setFrame:frame display:NO];
             }
 
-#if defined(__MAC_26_0)
-            if (@available(macOS 26.0, *)) {
-                NSGlassEffectView *glass = (NSGlassEffectView *)g_hud_panel.contentView;
-                BOOL regular = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-                glass.style = regular ? NSGlassEffectViewStyleRegular : NSGlassEffectViewStyleClear;
-            }
-#endif
             [g_hud_view showWorkspace:active_ws occupiedMask:occupied_mask];
             [g_hud_panel setAccessibilityLabel:subStr];
 
