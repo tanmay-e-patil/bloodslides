@@ -55,6 +55,8 @@ pub enum Msg {
     ResetShortcuts
     ToggleLetterSlides
     ToggleAppLetterPicker { row_key: str }
+    FlipSplit
+    BalanceTree
 }
 
 pub struct AppState {
@@ -626,15 +628,13 @@ priv fn layout_to_index(mode: bloodslides.engine.LayoutMode) -> u64 {
     match mode {
         bloodslides.engine.LayoutMode.Monocle => 0,
         bloodslides.engine.LayoutMode.TileHorizontal => 1,
-        bloodslides.engine.LayoutMode.TileVertical => 2,
     }
 }
 
 priv fn index_to_layout(idx: u64) -> bloodslides.engine.LayoutMode {
     match idx {
         0 => bloodslides.engine.LayoutMode.Monocle,
-        1 => bloodslides.engine.LayoutMode.TileHorizontal,
-        _ => bloodslides.engine.LayoutMode.TileVertical,
+        _ => bloodslides.engine.LayoutMode.TileHorizontal,
     }
 }
 
@@ -856,6 +856,35 @@ priv fn handle_hotkey(mut s: AppState, action: bloodslides.macos.HotkeyAction) n
             s.status_msg = "synced ${s.eng.windows.len()} windows"
             show_ws_hud(s, ws_hud_summary(s))
         }
+        bloodslides.macos.HotkeyAction.FlipSplit => {
+            sync_if_dirty(mut s)
+            if bloodslides.engine.flip_focused_split(mut s.eng) {
+                apply_current_layout(mut s)
+                s.status_msg = "flipped split axis"
+                show_ws_hud(s, ws_hud_summary(s))
+            }
+        }
+        bloodslides.macos.HotkeyAction.ResizeGrow => {
+            sync_if_dirty(mut s)
+            if bloodslides.engine.resize_focused_split(mut s.eng, 0.05) {
+                apply_current_layout(mut s)
+                s.status_msg = "grew focused pane"
+            }
+        }
+        bloodslides.macos.HotkeyAction.ResizeShrink => {
+            sync_if_dirty(mut s)
+            if bloodslides.engine.resize_focused_split(mut s.eng, -0.05) {
+                apply_current_layout(mut s)
+                s.status_msg = "shrank focused pane"
+            }
+        }
+        bloodslides.macos.HotkeyAction.SwapPane => {
+            sync_if_dirty(mut s)
+            if bloodslides.engine.swap_focused_pane(mut s.eng, true) {
+                apply_current_layout(mut s)
+                s.status_msg = "swapped pane"
+            }
+        }
     }
 }
 
@@ -888,6 +917,10 @@ priv fn action_uses_key(sc: bloodslides.config.ShortcutsConfig, mods: i64, key: 
     if (sc.toggle_layout.modifiers & 15) == m && sc.toggle_layout.key == key { return true }
     if (sc.toggle_float.modifiers & 15) == m && sc.toggle_float.key == key { return true }
     if (sc.refresh_layout.modifiers & 15) == m && sc.refresh_layout.key == key { return true }
+    if (sc.flip_split.modifiers & 15) == m && sc.flip_split.key == key { return true }
+    if (sc.resize_grow.modifiers & 15) == m && sc.resize_grow.key == key { return true }
+    if (sc.resize_shrink.modifiers & 15) == m && sc.resize_shrink.key == key { return true }
+    if (sc.swap_pane.modifiers & 15) == m && sc.swap_pane.key == key { return true }
     false
 }
 
@@ -908,6 +941,10 @@ priv fn apply_shortcuts(mut s: AppState) needs { bloodslides.macos.MacWm } {
     count = count + bind_single_shortcut(203u32, sc.toggle_layout)
     count = count + bind_single_shortcut(204u32, sc.toggle_float)
     count = count + bind_single_shortcut(205u32, sc.refresh_layout)
+    count = count + bind_single_shortcut(209u32, sc.flip_split)
+    count = count + bind_single_shortcut(210u32, sc.resize_grow)
+    count = count + bind_single_shortcut(211u32, sc.resize_shrink)
+    count = count + bind_single_shortcut(212u32, sc.swap_pane)
 
     let all_keys = bloodslides.config.all_slide_keys()
     let sw_mods = sc.switch_slide_mods & 15
@@ -945,6 +982,10 @@ priv const HK_FOCUS_PREV: u64 = 6
 priv const HK_TOGGLE_LAYOUT: u64 = 7
 priv const HK_TOGGLE_FLOAT: u64 = 8
 priv const HK_REFRESH_LAYOUT: u64 = 9
+priv const HK_FLIP_SPLIT: u64 = 10
+priv const HK_RESIZE_GROW: u64 = 11
+priv const HK_RESIZE_SHRINK: u64 = 12
+priv const HK_SWAP_PANE: u64 = 13
 
 priv fn toggle_action_modifier(mut sc: bloodslides.config.ShortcutsConfig, action: u64, bit: i64) {
     match action {
@@ -958,6 +999,10 @@ priv fn toggle_action_modifier(mut sc: bloodslides.config.ShortcutsConfig, actio
         7 => sc.toggle_layout.modifiers = bloodslides.config.toggle_modifier(sc.toggle_layout.modifiers, bit),
         8 => sc.toggle_float.modifiers = bloodslides.config.toggle_modifier(sc.toggle_float.modifiers, bit),
         9 => sc.refresh_layout.modifiers = bloodslides.config.toggle_modifier(sc.refresh_layout.modifiers, bit),
+        10 => sc.flip_split.modifiers = bloodslides.config.toggle_modifier(sc.flip_split.modifiers, bit),
+        11 => sc.resize_grow.modifiers = bloodslides.config.toggle_modifier(sc.resize_grow.modifiers, bit),
+        12 => sc.resize_shrink.modifiers = bloodslides.config.toggle_modifier(sc.resize_shrink.modifiers, bit),
+        13 => sc.swap_pane.modifiers = bloodslides.config.toggle_modifier(sc.swap_pane.modifiers, bit),
         _ => {}
     }
 }
@@ -972,6 +1017,10 @@ priv fn set_action_key(mut sc: bloodslides.config.ShortcutsConfig, action: u64, 
         7 => sc.toggle_layout.key = move key,
         8 => sc.toggle_float.key = move key,
         9 => sc.refresh_layout.key = move key,
+        10 => sc.flip_split.key = move key,
+        11 => sc.resize_grow.key = move key,
+        12 => sc.resize_shrink.key = move key,
+        13 => sc.swap_pane.key = move key,
         _ => {}
     }
 }
@@ -986,6 +1035,10 @@ priv fn get_action_key(sc: bloodslides.config.ShortcutsConfig, action: u64) -> s
         7 => sc.toggle_layout.key.clone(),
         8 => sc.toggle_float.key.clone(),
         9 => sc.refresh_layout.key.clone(),
+        10 => sc.flip_split.key.clone(),
+        11 => sc.resize_grow.key.clone(),
+        12 => sc.resize_shrink.key.clone(),
+        13 => sc.swap_pane.key.clone(),
         _ => "A",
     }
 }
@@ -1330,6 +1383,18 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 s.expanded_app_letters = move row_key
             }
         }
+        Msg.FlipSplit => {
+            if bloodslides.engine.flip_focused_split(mut s.eng) {
+                apply_current_layout(mut s)
+                s.status_msg = "flipped split axis"
+            }
+        }
+        Msg.BalanceTree => {
+            if bloodslides.engine.balance_active_tree(mut s.eng) {
+                apply_current_layout(mut s)
+                s.status_msg = "balanced pane sizes"
+            }
+        }
     }
 }
 
@@ -1512,13 +1577,17 @@ priv fn draw_workspaces_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
             ui.kit.segments(
                 mut v,
                 "mode_seg",
-                ["Monocle", "Split H", "Split V"],
+                ["Monocle", "Tree"],
                 layout_to_index(mode),
-                246.0,
+                168.0,
                 .Dark,
                 { idx => Msg.SetLayout { mode: index_to_layout(idx) } },
             )
             v.row("cycle_btns", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                if mode == bloodslides.engine.LayoutMode.TileHorizontal {
+                    v.button_styled("flip_sp", "Flip", st.btn_ghost, Msg.FlipSplit)
+                    v.button_styled("bal_sp", "Balance", st.btn_ghost, Msg.BalanceTree)
+                }
                 v.button_styled("prev_w", "Prev", st.btn_ghost, Msg.CycleFocus { forward: false })
                 v.button_styled("next_w", "Next", st.btn_ghost, Msg.CycleFocus { forward: true })
             }
@@ -1844,6 +1913,14 @@ priv fn draw_shortcuts_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         ui.kit.divider_h(mut v, "hd_lay", .Dark)
         draw_binding_shortcut_row(mut v, "hk_flt", HK_TOGGLE_FLOAT, "Toggle float", sc.toggle_float, s.expanded_key_picker, st)
         ui.kit.divider_h(mut v, "hd_flt", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_flip", HK_FLIP_SPLIT, "Flip split axis", sc.flip_split, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_flip", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_grow", HK_RESIZE_GROW, "Grow focused pane", sc.resize_grow, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_grow", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_shr", HK_RESIZE_SHRINK, "Shrink focused pane", sc.resize_shrink, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_shr", .Dark)
+        draw_binding_shortcut_row(mut v, "hk_swap", HK_SWAP_PANE, "Swap pane", sc.swap_pane, s.expanded_key_picker, st)
+        ui.kit.divider_h(mut v, "hd_swap", .Dark)
         draw_binding_shortcut_row(mut v, "hk_ref", HK_REFRESH_LAYOUT, "Sync layout", sc.refresh_layout, s.expanded_key_picker, st)
     }
 }

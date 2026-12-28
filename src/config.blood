@@ -48,6 +48,10 @@ pub struct ShortcutsConfig {
     pub toggle_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "/" }
     pub toggle_float: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "," }
     pub refresh_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "." }
+    pub flip_split: ShortcutBinding = ShortcutBinding { modifiers: 2, key: ";" }
+    pub resize_grow: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "=" }
+    pub resize_shrink: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "-" }
+    pub swap_pane: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "'" }
 }
 
 @derive(std.Json)
@@ -237,6 +241,10 @@ pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
         "Cycle layout",
         "Toggle float",
         "Sync layout",
+        "Flip split",
+        "Grow pane",
+        "Shrink pane",
+        "Swap pane",
     ]
     let bindings: Vec<ShortcutBinding> = [
         ShortcutBinding { modifiers: sc.next_slide.modifiers, key: sc.next_slide.key.clone() },
@@ -247,6 +255,10 @@ pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
         ShortcutBinding { modifiers: sc.toggle_layout.modifiers, key: sc.toggle_layout.key.clone() },
         ShortcutBinding { modifiers: sc.toggle_float.modifiers, key: sc.toggle_float.key.clone() },
         ShortcutBinding { modifiers: sc.refresh_layout.modifiers, key: sc.refresh_layout.key.clone() },
+        ShortcutBinding { modifiers: sc.flip_split.modifiers, key: sc.flip_split.key.clone() },
+        ShortcutBinding { modifiers: sc.resize_grow.modifiers, key: sc.resize_grow.key.clone() },
+        ShortcutBinding { modifiers: sc.resize_shrink.modifiers, key: sc.resize_shrink.key.clone() },
+        ShortcutBinding { modifiers: sc.swap_pane.modifiers, key: sc.swap_pane.key.clone() },
     ]
 
     for i in 0..bindings.len() {

@@ -30,6 +30,10 @@ pub enum HotkeyAction {
     ToggleLayout
     ToggleFloat
     RefreshLayout
+    FlipSplit
+    ResizeGrow
+    ResizeShrink
+    SwapPane
 }
 
 pub extern service MacWm {
@@ -95,6 +99,10 @@ pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
     if code == 206 { return HotkeyAction.NextWorkspace }
     if code == 207 { return HotkeyAction.PrevWorkspace }
     if code == 208 { return HotkeyAction.SwitchPreviousWorkspace }
+    if code == 209 { return HotkeyAction.FlipSplit }
+    if code == 210 { return HotkeyAction.ResizeGrow }
+    if code == 211 { return HotkeyAction.ResizeShrink }
+    if code == 212 { return HotkeyAction.SwapPane }
     HotkeyAction.None
 }
 

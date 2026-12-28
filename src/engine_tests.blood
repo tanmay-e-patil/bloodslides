@@ -325,24 +325,21 @@ test "rebalance_split_shrinks_siblings_when_fixed_window_exceeds_cell" {
     let eng = new_engine(false)
     let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
         make_snap(10, "Helium", "YouTube", true),
-        make_snap(20, "Zed", "code", false),
-        make_snap(30, "System Settings", "General", false),
+        make_snap(20, "System Settings", "General", false),
     ]
     let _ = sync_windows(mut eng, snaps, [])
     let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
     let pad = bloodslides.config.Padding { inner_gap: 8, full_bleed: true }
-    // Equal cell was ~498.67, but System Settings stayed at 740
+    // Equal cell was 752, but System Settings stayed at 900 -> Helium shrinks to 604
     let actual: Vec<bloodslides.macos.Rect> = [
-        bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 499.0, h: 982.0 },
-        bloodslides.macos.Rect { x: 506.0, y: 0.0, w: 499.0, h: 982.0 },
-        bloodslides.macos.Rect { x: 1013.0, y: 0.0, w: 740.0, h: 982.0 },
+        bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 752.0, h: 982.0 },
+        bloodslides.macos.Rect { x: 760.0, y: 0.0, w: 900.0, h: 982.0 },
     ]
     let ops = compute_rebalance_ops(eng, screen, pad, actual)
-    assert ops.len() == 4
-    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 378.0, h: 982.0 } }
-    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 386.0, y: 0.0, w: 378.0, h: 982.0 } }
-    assert ops[2] == WindowOp.SetFrame { id: 30, rect: bloodslides.macos.Rect { x: 772.0, y: 0.0, w: 740.0, h: 982.0 } }
-    assert ops[3] == WindowOp.Focus { id: 10 }
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 604.0, h: 982.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 612.0, y: 0.0, w: 900.0, h: 982.0 } }
+    assert ops[2] == WindowOp.Focus { id: 10 }
 }
 
 test "new_unassigned_app_opens_and_splits_in_active_workspace" {
@@ -442,20 +439,24 @@ test "launch_preview_reserves_settings_column_without_changing_focus_or_layout" 
     assert restored[1] == WindowOp.Focus { id: 10 }
 }
 
-test "launch_preview_skips_floating_and_routed_apps_and_respects_vertical_tiles" {
-    let eng = new_engine(true)
-    let _ = sync_windows(mut eng, [make_snap(10, "Helium", "Browser", true)], [])
+test "launch_preview_skips_floating_and_routed_apps_and_previews_tree_split" {
+    let eng = new_engine(false)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Helium", "Browser", false),
+        make_snap(20, "Zed", "Editor", true),
+    ], [])
     let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
     let pad = bloodslides.config.Padding { inner_gap: 4 }
     let rules: Vec<bloodslides.config.AppRule> = [
         bloodslides.config.AppRule { app_name: "Editor", workspace: 3, floating: false },
         bloodslides.config.AppRule { app_name: "Clock", workspace: 1, floating: true },
     ]
-    set_active_layout(mut eng, LayoutMode.TileVertical)
     assert launch_preview_ops(eng, screen, pad, "Editor", rules, 0.0).is_empty()
     assert launch_preview_ops(eng, screen, pad, "Clock", rules, 0.0).is_empty()
     let preview = launch_preview_ops(eng, screen, pad, "Notes", rules, 0.0)
-    assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 489.0 } }
+    assert preview.len() == 2
+    assert preview[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 754.0, h: 982.0 } }
+    assert preview[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 758.0, y: 0.0, w: 754.0, h: 489.0 } }
 }
 
 test "opening_routed_app_switches_to_assigned_workspace" {
@@ -809,4 +810,109 @@ test "app_pref_editing_updates_pref_and_tracked_windows" {
     assert toggle_app_pref_floating(mut eng, 0)
     assert eng.app_prefs[0].floating
     assert eng.windows[0].floating
+}
+
+test "bsp_tree_splits_longer_edge_caps_at_4_and_autofloats_5th" {
+    let eng = new_engine(false)
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 8 }
+
+    // 1st window: full viewport
+    let _ = sync_windows(mut eng, [make_snap(10, "A", "A", true)], [])
+    let ops1 = compute_layout_ops(eng, screen, pad)
+    assert ops1[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 } }
+
+    // 2nd window on landscape (1440x900, w >= h): horizontal split (716 | 716)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", false),
+        make_snap(20, "B", "B", true),
+    ], [])
+    let ops2 = compute_layout_ops(eng, screen, pad)
+    assert ops2[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 716.0, h: 900.0 } }
+    assert ops2[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 724.0, y: 0.0, w: 716.0, h: 900.0 } }
+
+    // 3rd window while B (716x900, h > w) is focused: vertical split on right half (master + 2 stacked)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", false),
+        make_snap(20, "B", "B", false),
+        make_snap(30, "C", "C", true),
+    ], [])
+    let ops3 = compute_layout_ops(eng, screen, pad)
+    assert ops3[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 716.0, h: 900.0 } }
+    assert ops3[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 724.0, y: 0.0, w: 716.0, h: 446.0 } }
+    assert ops3[2] == WindowOp.SetFrame { id: 30, rect: bloodslides.macos.Rect { x: 724.0, y: 454.0, w: 716.0, h: 446.0 } }
+
+    // Focus A (716x900, h > w) and open 4th window: splits left half vertically -> 2x2 grid
+    let _ = focus_window_in_active(mut eng, 10)
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", true),
+        make_snap(20, "B", "B", false),
+        make_snap(30, "C", "C", false),
+        make_snap(40, "D", "D", false),
+    ], [])
+    let ops4 = compute_layout_ops(eng, screen, pad)
+    assert ops4[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 716.0, h: 446.0 } }
+    assert ops4[1] == WindowOp.SetFrame { id: 40, rect: bloodslides.macos.Rect { x: 0.0, y: 454.0, w: 716.0, h: 446.0 } }
+    assert ops4[2] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 724.0, y: 0.0, w: 716.0, h: 446.0 } }
+    assert ops4[3] == WindowOp.SetFrame { id: 30, rect: bloodslides.macos.Rect { x: 724.0, y: 454.0, w: 716.0, h: 446.0 } }
+
+    // Launch preview skips when 4 tiled windows already fill the slide.
+    assert launch_preview_ops(eng, screen, pad, "Fifth", [], 0.0).is_empty()
+
+    // 5th window auto-floats and cannot be unfloated while 4 are tiled.
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", false),
+        make_snap(20, "B", "B", false),
+        make_snap(30, "C", "C", false),
+        make_snap(40, "D", "D", false),
+        make_snap(50, "E", "E", true),
+    ], [])
+    assert eng.windows[4].id == 50
+    assert eng.windows[4].floating
+    assert !toggle_floating(mut eng, 50)
+    assert eng.windows[4].floating
+
+    // Close window 40 -> now 3 tiled, so window 50 can be unfloated into the tree.
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", false),
+        make_snap(20, "B", "B", false),
+        make_snap(30, "C", "C", false),
+        make_snap(50, "E", "E", true),
+    ], [])
+    assert toggle_floating(mut eng, 50)
+    assert !eng.windows[3].floating
+}
+
+test "bsp_tree_flip_resize_balance_and_swap" {
+    let eng = new_engine(false)
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 0 }
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", true),
+        make_snap(20, "B", "B", false),
+    ], [])
+    let _ = focus_window_in_active(mut eng, 10)
+
+    // Resize focused (left) pane larger by +0.1 -> 600 | 400
+    assert resize_focused_split(mut eng, 0.1)
+    let ops_r = compute_layout_ops(eng, screen, pad)
+    assert ops_r[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 600.0, h: 800.0 } }
+    assert ops_r[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 600.0, y: 0.0, w: 400.0, h: 800.0 } }
+
+    // Balance resets back to 500 | 500
+    assert balance_active_tree(mut eng)
+    let ops_b = compute_layout_ops(eng, screen, pad)
+    assert ops_b[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 500.0, h: 800.0 } }
+
+    // Flip split axis: Horizontal -> Vertical (top 400 / bottom 400)
+    assert flip_focused_split(mut eng)
+    let ops_f = compute_layout_ops(eng, screen, pad)
+    assert ops_f[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 400.0 } }
+    assert ops_f[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 0.0, y: 400.0, w: 1000.0, h: 400.0 } }
+
+    // Swap focused pane (10 <-> 20): 20 moves to top, 10 moves to bottom
+    assert swap_focused_pane(mut eng, true)
+    let ops_s = compute_layout_ops(eng, screen, pad)
+    assert ops_s[0] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 400.0 } }
+    assert ops_s[1] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 400.0, w: 1000.0, h: 400.0 } }
 }

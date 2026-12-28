@@ -2,27 +2,42 @@ namespace bloodslides.engine
 
 pub const WORKSPACE_COUNT: u64 = 35
 pub const NUMERIC_WORKSPACE_COUNT: u64 = 9
+pub const MAX_TILED_PER_SLIDE: u64 = 4
+
+@derive(Copy, Eq)
+pub enum SplitAxis {
+    Horizontal
+    Vertical
+}
+
+@derive(Copy, Eq)
+pub struct TreeNode {
+    pub is_leaf: bool
+    pub win_id: u64
+    pub axis: SplitAxis
+    pub ratio: f64
+    pub left: i64
+    pub right: i64
+    pub parent: i64
+}
 
 @derive(Copy, Eq)
 pub enum LayoutMode {
     Monocle
     TileHorizontal
-    TileVertical
 }
 
 pub fn layout_label(mode: LayoutMode) -> str {
     match mode {
         LayoutMode.Monocle => "Monocle",
-        LayoutMode.TileHorizontal => "Split H",
-        LayoutMode.TileVertical => "Split V",
+        LayoutMode.TileHorizontal => "Tree",
     }
 }
 
 pub fn next_layout(mode: LayoutMode) -> LayoutMode {
     match mode {
         LayoutMode.Monocle => LayoutMode.TileHorizontal,
-        LayoutMode.TileHorizontal => LayoutMode.TileVertical,
-        LayoutMode.TileVertical => LayoutMode.Monocle,
+        LayoutMode.TileHorizontal => LayoutMode.Monocle,
     }
 }
 
@@ -37,12 +52,13 @@ pub struct ManagedWindow {
     pub last_frame: bloodslides.macos.Rect
 }
 
-@derive(Copy, Eq)
 pub struct WorkspaceState {
     pub index: u64
     pub layout: LayoutMode
     pub focused_id: u64
     pub auto_split: bool
+    pub tree_root: i64
+    pub tree_nodes: Vec<TreeNode>
 }
 
 @derive(Copy, Eq)
@@ -71,6 +87,8 @@ pub fn new_engine(default_monocle: bool) -> WmEngine {
             layout: mode,
             focused_id: 0,
             auto_split: false,
+            tree_root: -1,
+            tree_nodes: [],
         })
     }
     WmEngine {
@@ -149,6 +167,7 @@ pub fn apply_rules_to_existing(mut eng: WmEngine, rules: Vec<bloodslides.config.
     if moved_any {
         ensure_workspace_focus(mut eng, eng.active_workspace)
         for ws in 1..=WORKSPACE_COUNT {
+            sync_workspace_tree(mut eng, ws)
             revert_auto_split_if_single(mut eng, ws)
         }
     }
@@ -219,6 +238,7 @@ pub fn set_app_pref_workspace(mut eng: WmEngine, idx: u64, ws: u64) -> bool {
     if moved_any {
         ensure_workspace_focus(mut eng, eng.active_workspace)
         for w in 1..=WORKSPACE_COUNT {
+            sync_workspace_tree(mut eng, w)
             revert_auto_split_if_single(mut eng, w)
         }
     }
@@ -236,6 +256,9 @@ pub fn toggle_app_pref_floating(mut eng: WmEngine, idx: u64) -> bool {
         if eng.windows[i].app_name.trim() == app {
             eng.windows[i].floating = next_float
         }
+    }
+    for w in 1..=WORKSPACE_COUNT {
+        sync_workspace_tree(mut eng, w)
     }
     true
 }
@@ -258,6 +281,366 @@ priv fn remember_app_pref(mut eng: WmEngine, app_name: str, ws: u64, floating: b
         workspace: cws,
         floating: floating,
     })
+}
+
+priv fn tree_default_viewport() -> bloodslides.macos.Rect {
+    bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+}
+
+priv fn tree_leaf_count(nodes: Vec<TreeNode>) -> u64 {
+    let cnt: u64 = 0
+    for i in 0..nodes.len() {
+        if nodes[i].is_leaf {
+            cnt += 1
+        }
+    }
+    cnt
+}
+
+priv fn tree_find_leaf(nodes: Vec<TreeNode>, win_id: u64) -> i64 {
+    for i in 0..nodes.len() {
+        if nodes[i].is_leaf && nodes[i].win_id == win_id {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+
+priv fn tree_first_leaf(nodes: Vec<TreeNode>) -> i64 {
+    for i in 0..nodes.len() {
+        if nodes[i].is_leaf {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+
+priv fn tree_split_child_rects(rect: bloodslides.macos.Rect, axis: SplitAxis, ratio: f64, gap: f64) -> (bloodslides.macos.Rect, bloodslides.macos.Rect) {
+    let r = if ratio < 0.2 { 0.2 } else if ratio > 0.8 { 0.8 } else { ratio }
+    let g = if gap < 0.0 { 0.0 } else { gap }
+    match axis {
+        SplitAxis.Horizontal => {
+            let avail = if rect.w > g { rect.w - g } else { 0.0 }
+            let left_w = avail * r
+            let right_w = avail - left_w
+            let r1 = bloodslides.macos.Rect { x: rect.x, y: rect.y, w: if left_w < 100.0 { 100.0 } else { left_w }, h: rect.h }
+            let r2 = bloodslides.macos.Rect { x: rect.x + left_w + g, y: rect.y, w: if right_w < 100.0 { 100.0 } else { right_w }, h: rect.h }
+            (r1, r2)
+        }
+        SplitAxis.Vertical => {
+            let avail = if rect.h > g { rect.h - g } else { 0.0 }
+            let top_h = avail * r
+            let bot_h = avail - top_h
+            let r1 = bloodslides.macos.Rect { x: rect.x, y: rect.y, w: rect.w, h: if top_h < 100.0 { 100.0 } else { top_h } }
+            let r2 = bloodslides.macos.Rect { x: rect.x, y: rect.y + top_h + g, w: rect.w, h: if bot_h < 100.0 { 100.0 } else { bot_h } }
+            (r1, r2)
+        }
+    }
+}
+
+priv fn tree_node_rect_rec(nodes: Vec<TreeNode>, cur: i64, target: i64, rect: bloodslides.macos.Rect, gap: f64) -> Option<bloodslides.macos.Rect> {
+    if cur < 0 || cur.to_u64() >= nodes.len() {
+        return .None
+    }
+    if cur == target {
+        return .Some(rect)
+    }
+    let node = nodes[cur.to_u64()]
+    if node.is_leaf {
+        return .None
+    }
+    let (r1, r2) = tree_split_child_rects(rect, node.axis, node.ratio, gap)
+    if tree_node_rect_rec(nodes, node.left, target, r1, gap) is .Some(found) {
+        return .Some(found)
+    }
+    tree_node_rect_rec(nodes, node.right, target, r2, gap)
+}
+
+priv fn tree_compact_copy(old_nodes: Vec<TreeNode>, idx: i64, parent: i64, mut out: Vec<TreeNode>) -> i64 {
+    if idx < 0 || idx.to_u64() >= old_nodes.len() {
+        return -1
+    }
+    let old = old_nodes[idx.to_u64()]
+    let new_idx = out.len().to_i64()
+    out.push(TreeNode {
+        is_leaf: old.is_leaf,
+        win_id: old.win_id,
+        axis: old.axis,
+        ratio: old.ratio,
+        left: -1,
+        right: -1,
+        parent: parent,
+    })
+    if !old.is_leaf {
+        let l = tree_compact_copy(old_nodes, old.left, new_idx, mut out)
+        let r = tree_compact_copy(old_nodes, old.right, new_idx, mut out)
+        out[new_idx.to_u64()].left = l
+        out[new_idx.to_u64()].right = r
+    }
+    new_idx
+}
+
+priv fn tree_compact(mut ws_state: WorkspaceState) {
+    if ws_state.tree_root < 0 {
+        ws_state.tree_nodes.clear()
+        return
+    }
+    let out: Vec<TreeNode> = []
+    let new_root = tree_compact_copy(ws_state.tree_nodes, ws_state.tree_root, -1, mut out)
+    ws_state.tree_nodes = move out
+    ws_state.tree_root = new_root
+}
+
+priv fn tree_insert_window(mut ws_state: WorkspaceState, win_id: u64, viewport: bloodslides.macos.Rect) -> bool {
+    if tree_find_leaf(ws_state.tree_nodes, win_id) >= 0 {
+        return true
+    }
+    if tree_leaf_count(ws_state.tree_nodes) >= MAX_TILED_PER_SLIDE {
+        return false
+    }
+    if ws_state.tree_root < 0 || ws_state.tree_nodes.is_empty() {
+        ws_state.tree_nodes.clear()
+        ws_state.tree_nodes.push(TreeNode {
+            is_leaf: true,
+            win_id: win_id,
+            axis: SplitAxis.Horizontal,
+            ratio: 0.5,
+            left: -1,
+            right: -1,
+            parent: -1,
+        })
+        ws_state.tree_root = 0
+        return true
+    }
+    let target = tree_find_leaf(ws_state.tree_nodes, ws_state.focused_id)
+    if target < 0 {
+        target = tree_first_leaf(ws_state.tree_nodes)
+    }
+    if target < 0 {
+        return false
+    }
+    let target_rect = tree_node_rect_rec(ws_state.tree_nodes, ws_state.tree_root, target, viewport, 8.0) ?? viewport
+    let axis = if target_rect.w >= target_rect.h { SplitAxis.Horizontal } else { SplitAxis.Vertical }
+    let old_node = ws_state.tree_nodes[target.to_u64()]
+    let left_idx = ws_state.tree_nodes.len().to_i64()
+    let right_idx = left_idx + 1
+    ws_state.tree_nodes[target.to_u64()] = TreeNode {
+        is_leaf: false,
+        win_id: 0,
+        axis: axis,
+        ratio: 0.5,
+        left: left_idx,
+        right: right_idx,
+        parent: old_node.parent,
+    }
+    ws_state.tree_nodes.push(TreeNode {
+        is_leaf: true,
+        win_id: old_node.win_id,
+        axis: SplitAxis.Horizontal,
+        ratio: 0.5,
+        left: -1,
+        right: -1,
+        parent: target,
+    })
+    ws_state.tree_nodes.push(TreeNode {
+        is_leaf: true,
+        win_id: win_id,
+        axis: SplitAxis.Horizontal,
+        ratio: 0.5,
+        left: -1,
+        right: -1,
+        parent: target,
+    })
+    true
+}
+
+priv fn tree_remove_window(mut ws_state: WorkspaceState, win_id: u64) {
+    let idx = tree_find_leaf(ws_state.tree_nodes, win_id)
+    if idx < 0 {
+        return
+    }
+    if idx == ws_state.tree_root {
+        ws_state.tree_nodes.clear()
+        ws_state.tree_root = -1
+        return
+    }
+    let p = ws_state.tree_nodes[idx.to_u64()].parent
+    if p < 0 {
+        ws_state.tree_nodes.clear()
+        ws_state.tree_root = -1
+        return
+    }
+    let p_node = ws_state.tree_nodes[p.to_u64()]
+    let sib = if p_node.left == idx { p_node.right } else { p_node.left }
+    let gp = p_node.parent
+    if gp < 0 {
+        ws_state.tree_root = sib
+        if sib >= 0 {
+            ws_state.tree_nodes[sib.to_u64()].parent = -1
+        }
+    } else {
+        if ws_state.tree_nodes[gp.to_u64()].left == p {
+            ws_state.tree_nodes[gp.to_u64()].left = sib
+        } else {
+            ws_state.tree_nodes[gp.to_u64()].right = sib
+        }
+        if sib >= 0 {
+            ws_state.tree_nodes[sib.to_u64()].parent = gp
+        }
+    }
+    tree_compact(mut ws_state)
+}
+
+priv fn tree_collect_leaves_rec(nodes: Vec<TreeNode>, cur: i64, mut out: Vec<u64>) {
+    if cur < 0 || cur.to_u64() >= nodes.len() {
+        return
+    }
+    let node = nodes[cur.to_u64()]
+    if node.is_leaf {
+        out.push(node.win_id)
+        return
+    }
+    tree_collect_leaves_rec(nodes, node.left, mut out)
+    tree_collect_leaves_rec(nodes, node.right, mut out)
+}
+
+priv fn tree_layout_ops_rec(nodes: Vec<TreeNode>, cur: i64, rect: bloodslides.macos.Rect, gap: f64, mut ops: Vec<WindowOp>) {
+    if cur < 0 || cur.to_u64() >= nodes.len() {
+        return
+    }
+    let node = nodes[cur.to_u64()]
+    if node.is_leaf {
+        ops.push(WindowOp.SetFrame { id: node.win_id, rect: rect })
+        return
+    }
+    let (r1, r2) = tree_split_child_rects(rect, node.axis, node.ratio, gap)
+    tree_layout_ops_rec(nodes, node.left, r1, gap, mut ops)
+    tree_layout_ops_rec(nodes, node.right, r2, gap, mut ops)
+}
+
+priv fn sync_workspace_tree(mut eng: WmEngine, ws: u64) {
+    let ws_idx = clamp_ws(ws) - 1
+    let live_tiled: Vec<u64> = []
+    for i in 0..eng.windows.len() {
+        if eng.windows[i].workspace == ws && !eng.windows[i].floating {
+            live_tiled.push(eng.windows[i].id)
+        }
+    }
+    // Remove stale leaves no longer tiled on this workspace.
+    let existing: Vec<u64> = []
+    tree_collect_leaves_rec(eng.workspaces[ws_idx].tree_nodes, eng.workspaces[ws_idx].tree_root, mut existing)
+    for i in 0..existing.len() {
+        let wid = existing[i]
+        let still_live = for j in 0..live_tiled.len() {
+            if live_tiled[j] == wid {
+                break true
+            }
+        } else {
+            false
+        }
+        if !still_live {
+            tree_remove_window(mut eng.workspaces[ws_idx], wid)
+        }
+    }
+    // Insert any new tiled windows; 5th+ window auto-floats.
+    let vp = tree_default_viewport()
+    for i in 0..live_tiled.len() {
+        let wid = live_tiled[i]
+        if !tree_insert_window(mut eng.workspaces[ws_idx], wid, vp) {
+            if find_window_index(eng, wid) is .Some(widx) {
+                eng.windows[widx].floating = true
+            }
+        }
+    }
+}
+
+pub fn flip_focused_split(mut eng: WmEngine) -> bool {
+    let ws_idx = eng.active_workspace - 1
+    let leaf = tree_find_leaf(eng.workspaces[ws_idx].tree_nodes, eng.workspaces[ws_idx].focused_id)
+    if leaf < 0 {
+        return false
+    }
+    let p = eng.workspaces[ws_idx].tree_nodes[leaf.to_u64()].parent
+    if p < 0 {
+        return false
+    }
+    let next_axis = match eng.workspaces[ws_idx].tree_nodes[p.to_u64()].axis {
+        SplitAxis.Horizontal => SplitAxis.Vertical,
+        SplitAxis.Vertical => SplitAxis.Horizontal,
+    }
+    eng.workspaces[ws_idx].tree_nodes[p.to_u64()].axis = next_axis
+    eng.workspaces[ws_idx].layout = LayoutMode.TileHorizontal
+    eng.workspaces[ws_idx].auto_split = false
+    true
+}
+
+pub fn resize_focused_split(mut eng: WmEngine, delta: f64) -> bool {
+    let ws_idx = eng.active_workspace - 1
+    let leaf = tree_find_leaf(eng.workspaces[ws_idx].tree_nodes, eng.workspaces[ws_idx].focused_id)
+    if leaf < 0 {
+        return false
+    }
+    let p = eng.workspaces[ws_idx].tree_nodes[leaf.to_u64()].parent
+    if p < 0 {
+        return false
+    }
+    let is_left = eng.workspaces[ws_idx].tree_nodes[p.to_u64()].left == leaf
+    let cur = eng.workspaces[ws_idx].tree_nodes[p.to_u64()].ratio
+    let raw = if is_left { cur + delta } else { cur - delta }
+    let clamped = if raw < 0.2 { 0.2 } else if raw > 0.8 { 0.8 } else { raw }
+    eng.workspaces[ws_idx].tree_nodes[p.to_u64()].ratio = clamped
+    eng.workspaces[ws_idx].layout = LayoutMode.TileHorizontal
+    eng.workspaces[ws_idx].auto_split = false
+    true
+}
+
+pub fn balance_active_tree(mut eng: WmEngine) -> bool {
+    let ws_idx = eng.active_workspace - 1
+    let changed = false
+    for i in 0..eng.workspaces[ws_idx].tree_nodes.len() {
+        if !eng.workspaces[ws_idx].tree_nodes[i].is_leaf && eng.workspaces[ws_idx].tree_nodes[i].ratio != 0.5 {
+            eng.workspaces[ws_idx].tree_nodes[i].ratio = 0.5
+            changed = true
+        }
+    }
+    changed
+}
+
+pub fn swap_focused_pane(mut eng: WmEngine, forward: bool) -> bool {
+    let ws_idx = eng.active_workspace - 1
+    let leaves: Vec<u64> = []
+    tree_collect_leaves_rec(eng.workspaces[ws_idx].tree_nodes, eng.workspaces[ws_idx].tree_root, mut leaves)
+    if leaves.len() < 2 {
+        return false
+    }
+    let cur_id = eng.workspaces[ws_idx].focused_id
+    let cur_pos: i64 = -1
+    for i in 0..leaves.len() {
+        if leaves[i] == cur_id {
+            cur_pos = i.to_i64()
+            break
+        }
+    }
+    if cur_pos < 0 {
+        return false
+    }
+    let n = leaves.len().to_i64()
+    let other_pos = if forward {
+        (cur_pos + 1) % n
+    } else if cur_pos == 0 {
+        n - 1
+    } else {
+        cur_pos - 1
+    }
+    let other_id = leaves[other_pos.to_u64()]
+    let l1 = tree_find_leaf(eng.workspaces[ws_idx].tree_nodes, cur_id)
+    let l2 = tree_find_leaf(eng.workspaces[ws_idx].tree_nodes, other_id)
+    if l1 < 0 || l2 < 0 || l1 == l2 {
+        return false
+    }
+    eng.workspaces[ws_idx].tree_nodes[l1.to_u64()].win_id = other_id
+    eng.workspaces[ws_idx].tree_nodes[l2.to_u64()].win_id = cur_id
+    true
 }
 
 priv fn managed_count_in_ws(eng: WmEngine, ws: u64) -> u64 {
@@ -339,6 +722,11 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
 
     // Remove closed windows
     let removed_any = false
+    let prev_focused: Vec<u64> = []
+    for ws in 0..WORKSPACE_COUNT {
+        prev_focused.push(eng.workspaces[ws].focused_id)
+    }
+
     let kept: Vec<ManagedWindow> = []
     for i in 0..eng.windows.len() {
         if alive_ids.contains(eng.windows[i].id) {
@@ -439,6 +827,15 @@ pub fn sync_windows(mut eng: WmEngine, snapshots: Vec<bloodslides.macos.WindowSn
         eng.last_observed_focused_id = observed_focus
     }
 
+    for ws in 1..=WORKSPACE_COUNT {
+        let saved_focus = eng.workspaces[ws - 1].focused_id
+        if prev_focused[ws - 1] != 0 {
+            eng.workspaces[ws - 1].focused_id = prev_focused[ws - 1]
+        }
+        sync_workspace_tree(mut eng, ws)
+        eng.workspaces[ws - 1].focused_id = saved_focus
+    }
+
     // Auto-split the active workspace when a new unassigned app joins existing window(s)
     let active_idx = active_ws - 1
     if unassigned_added_to_active && managed_count_in_ws(eng, active_ws) >= 2 && eng.workspaces[active_idx].layout == LayoutMode.Monocle {
@@ -520,6 +917,8 @@ pub fn move_window_to_workspace(mut eng: WmEngine, win_id: u64, target_ws: u64) 
     }
     eng.windows[idx].workspace = ws
     eng.workspaces[ws - 1].focused_id = win_id
+    sync_workspace_tree(mut eng, old_ws)
+    sync_workspace_tree(mut eng, ws)
     ensure_workspace_focus(mut eng, old_ws)
     revert_auto_split_if_single(mut eng, old_ws)
     true
@@ -583,11 +982,16 @@ pub fn set_active_layout(mut eng: WmEngine, mode: LayoutMode) {
 
 pub fn toggle_floating(mut eng: WmEngine, win_id: u64) -> bool {
     let .Some(idx) = find_window_index(eng, win_id) else { return false }
-    eng.windows[idx].floating = !eng.windows[idx].floating
-    let app_name = eng.windows[idx].app_name.clone()
     let ws = eng.windows[idx].workspace
+    let was_flt = eng.windows[idx].floating
+    if was_flt && managed_count_in_ws(eng, ws) >= MAX_TILED_PER_SLIDE {
+        return false
+    }
+    eng.windows[idx].floating = !was_flt
+    let app_name = eng.windows[idx].app_name.clone()
     let is_flt = eng.windows[idx].floating
     remember_app_pref(mut eng, app_name, ws, is_flt)
+    sync_workspace_tree(mut eng, ws)
     revert_auto_split_if_single(mut eng, ws)
     true
 }
@@ -676,31 +1080,59 @@ priv fn layout_ops(eng: WmEngine, screen: bloodslides.macos.Rect, pad: bloodslid
             }
             LayoutMode.TileHorizontal => {
                 let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
-                let total_gap = gap * (slots - 1).to_f64()
-                let cell_w = (viewport.w - total_gap) / slots.to_f64()
-                if preview && n == 1 && launch_width >= 100.0 && viewport.w - gap - launch_width >= 100.0 {
-                    cell_w = viewport.w - gap - launch_width
-                }
-                let safe_w = if cell_w < 100.0 { 100.0 } else { cell_w }
-                for i in 0..n {
-                    let x = viewport.x + i.to_f64() * (safe_w + gap)
-                    ops.push(WindowOp.SetFrame {
-                        id: managed_active[i],
-                        rect: bloodslides.macos.Rect { x: x, y: viewport.y, w: safe_w, h: viewport.h },
-                    })
-                }
-            }
-            LayoutMode.TileVertical => {
-                let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
-                let total_gap = gap * (slots - 1).to_f64()
-                let cell_h = (viewport.h - total_gap) / slots.to_f64()
-                let safe_h = if cell_h < 100.0 { 100.0 } else { cell_h }
-                for i in 0..n {
-                    let y = viewport.y + i.to_f64() * (safe_h + gap)
-                    ops.push(WindowOp.SetFrame {
-                        id: managed_active[i],
-                        rect: bloodslides.macos.Rect { x: viewport.x, y: y, w: viewport.w, h: safe_h },
-                    })
+                if preview {
+                    if n >= MAX_TILED_PER_SLIDE {
+                        return []
+                    }
+                    if n == 1 {
+                        let cell_w = if launch_width >= 100.0 && viewport.w - gap - launch_width >= 100.0 {
+                            viewport.w - gap - launch_width
+                        } else {
+                            (viewport.w - gap) / 2.0
+                        }
+                        let safe_w = if cell_w < 100.0 { 100.0 } else { cell_w }
+                        ops.push(WindowOp.SetFrame {
+                            id: managed_active[0],
+                            rect: bloodslides.macos.Rect { x: viewport.x, y: viewport.y, w: safe_w, h: viewport.h },
+                        })
+                    } else if eng.workspaces[ws_idx].tree_root >= 0 {
+                        // Preview splitting the focused leaf along its longer edge.
+                        let sim_nodes: Vec<TreeNode> = []
+                        for i in 0..eng.workspaces[ws_idx].tree_nodes.len() {
+                            sim_nodes.push(eng.workspaces[ws_idx].tree_nodes[i])
+                        }
+                        let sim_ws = WorkspaceState {
+                            index: eng.workspaces[ws_idx].index,
+                            layout: eng.workspaces[ws_idx].layout,
+                            focused_id: focused_id,
+                            auto_split: eng.workspaces[ws_idx].auto_split,
+                            tree_root: eng.workspaces[ws_idx].tree_root,
+                            tree_nodes: move sim_nodes,
+                        }
+                        let _ = tree_insert_window(mut sim_ws, 0u64, viewport)
+                        let sim_ops: Vec<WindowOp> = []
+                        tree_layout_ops_rec(sim_ws.tree_nodes, sim_ws.tree_root, viewport, gap, mut sim_ops)
+                        for i in 0..sim_ops.len() {
+                            if sim_ops[i] is WindowOp.SetFrame { id, rect } {
+                                if id != 0u64 {
+                                    ops.push(WindowOp.SetFrame { id: id, rect: rect })
+                                }
+                            }
+                        }
+                    }
+                } else if eng.workspaces[ws_idx].tree_root >= 0 {
+                    tree_layout_ops_rec(eng.workspaces[ws_idx].tree_nodes, eng.workspaces[ws_idx].tree_root, viewport, gap, mut ops)
+                } else {
+                    let total_gap = gap * (slots - 1).to_f64()
+                    let cell_w = (viewport.w - total_gap) / slots.to_f64()
+                    let safe_w = if cell_w < 100.0 { 100.0 } else { cell_w }
+                    for i in 0..n {
+                        let x = viewport.x + i.to_f64() * (safe_w + gap)
+                        ops.push(WindowOp.SetFrame {
+                            id: managed_active[i],
+                            rect: bloodslides.macos.Rect { x: x, y: viewport.y, w: safe_w, h: viewport.h },
+                        })
+                    }
                 }
             }
         }
@@ -756,6 +1188,9 @@ pub fn compute_rebalance_ops(
     let managed_active = managed_active_window_ids(eng)
     let n = managed_active.len()
     if n < 2 || actual_frames.len() != n {
+        return ops
+    }
+    if mode == LayoutMode.TileHorizontal && n > 2 {
         return ops
     }
 
@@ -887,15 +1322,13 @@ priv fn layout_to_code(mode: LayoutMode) -> u64 {
     match mode {
         LayoutMode.Monocle => 0,
         LayoutMode.TileHorizontal => 1,
-        LayoutMode.TileVertical => 2,
     }
 }
 
 priv fn code_to_layout(code: u64) -> LayoutMode {
     match code {
         0 => LayoutMode.Monocle,
-        1 => LayoutMode.TileHorizontal,
-        _ => LayoutMode.TileVertical,
+        _ => LayoutMode.TileHorizontal,
     }
 }
 
@@ -966,6 +1399,8 @@ pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState)
     let n_layouts = if sess.layouts.len() < eng.workspaces.len() { sess.layouts.len() } else { eng.workspaces.len() }
     for i in 0..eng.workspaces.len() {
         eng.workspaces[i].auto_split = false
+        eng.workspaces[i].tree_root = -1
+        eng.workspaces[i].tree_nodes.clear()
     }
     for i in 0..n_layouts {
         eng.workspaces[i].layout = code_to_layout(sess.layouts[i])
@@ -991,5 +1426,8 @@ pub fn restore_session(mut eng: WmEngine, sess: bloodslides.config.SessionState)
             parked: false,
             last_frame: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
         })
+    }
+    for ws in 1..=WORKSPACE_COUNT {
+        sync_workspace_tree(mut eng, ws)
     }
 }
