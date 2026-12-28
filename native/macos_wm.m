@@ -307,6 +307,7 @@ static BSMenuTarget *g_menu_target = nil;
 static NSMenuItem *g_ws_menu_items[9] = {0};
 static int32_t g_last_menubar_ws = -1;
 static int32_t g_last_menubar_mask = -1;
+static NSSound *g_slide_sound;
 
 typedef struct {
     uint64_t handle;
@@ -1927,6 +1928,8 @@ void bs_unregister_hotkeys(void) {
         g_status_item = nil;
         g_menu_target = nil;
         g_last_menubar_ws = -1;
+        [g_slide_sound stop];
+        g_slide_sound = nil;
         g_last_menubar_mask = -1;
         for (int i = 0; i < 9; i++) {
             g_ws_menu_items[i] = nil;
@@ -2047,6 +2050,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
     if (g_status_item != nil && active_ws == g_last_menubar_ws && occupied_mask == g_last_menubar_mask) {
         return;
     }
+    BOOL switched = g_last_menubar_ws > 0 && active_ws != g_last_menubar_ws;
     g_last_menubar_ws = active_ws;
     g_last_menubar_mask = occupied_mask;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -2055,6 +2059,15 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 // The UI host can promote the app to a regular Dock application.
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
                 g_initial_workspace = active_ws;
+                NSBundle *bundle = NSBundle.mainBundle;
+                NSURL *soundURL = [bundle URLForResource:@"slide" withExtension:@"wav"];
+                if (!soundURL) {
+                    // Standalone builds run beside the assets directory.
+                    soundURL = [bundle.executableURL.URLByDeletingLastPathComponent
+                        URLByAppendingPathComponent:@"assets/slide.wav"];
+                }
+                g_slide_sound = [[NSSound alloc] initWithContentsOfURL:soundURL byReference:NO];
+                g_slide_sound.volume = 0.55f;
                 g_menu_target = [[BSMenuTarget alloc] init];
                 g_status_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
 
@@ -2154,6 +2167,11 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                             captureAllowed, bs_snapshot_animations_enabled());
                 bs_sync_snapshot_menu_item();
 
+            }
+
+            if (switched) {
+                [g_slide_sound stop];
+                [g_slide_sound play];
             }
 
             if (g_status_item.button != nil) {

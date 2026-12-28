@@ -9,6 +9,7 @@ APP_DIR="bloodslides.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp ./bloodslides "$APP_DIR/Contents/MacOS/bloodslides"
+cp assets/slide.wav "$APP_DIR/Contents/Resources/"
 
 # Render the same artwork for Finder, Dock, and Retina displays.
 icon_tmp=$(mktemp -d)
