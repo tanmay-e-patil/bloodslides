@@ -21,6 +21,8 @@ pub struct WindowSnapshot {
 pub enum HotkeyAction {
     None
     SwitchWorkspace { ws: u64 }
+    NextWorkspace
+    PrevWorkspace
     SwitchPreviousWorkspace
     MoveToWorkspace { ws: u64 }
     FocusNext
@@ -66,8 +68,8 @@ pub extern service MacWm {
     fn open_trackpad_settings() = "bs_open_trackpad_settings"
     fn poll_hotkey() -> i32 = "bs_poll_hotkey"
     fn unregister_hotkeys() = "bs_unregister_hotkeys"
-    fn show_workspace_hud(active_ws: i32, occupied_mask: i32, @ptr subtitle: [u8], subtitle_len: i32) = "bs_show_workspace_hud"
-    fn update_menubar(active_ws: i32, occupied_mask: i32) = "bs_update_menubar"
+    fn show_workspace_hud(active_ws: i32, occupied_mask: u64, @ptr tray_csv: [u8], tray_len: i32, @ptr subtitle: [u8], subtitle_len: i32) = "bs_show_workspace_hud"
+    fn update_menubar(active_ws: i32, occupied_mask: u64, @ptr tray_csv: [u8], tray_len: i32) = "bs_update_menubar"
     fn raise_controls_window() = "bs_raise_controls_window"
     fn set_slide_muted(muted: i32) = "bs_set_slide_muted"
     fn set_theme(is_hex: i32, mode_code: i32) = "bs_set_theme"
@@ -75,10 +77,12 @@ pub extern service MacWm {
 }
 
 pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
-    if code >= 1 && code <= 9 {
+    let _ = active
+    let max_ws = bloodslides.engine.WORKSPACE_COUNT.to_i32()
+    if code >= 1 && code <= max_ws {
         return HotkeyAction.SwitchWorkspace { ws: code.to_u64() }
     }
-    if code >= 101 && code <= 109 {
+    if code >= 101 && code <= (100 + max_ws) {
         return HotkeyAction.MoveToWorkspace { ws: (code - 100).to_u64() }
     }
     if code == 201 { return HotkeyAction.FocusNext }
@@ -86,12 +90,8 @@ pub fn decode_hotkey(code: i32, active: u64) -> HotkeyAction {
     if code == 203 { return HotkeyAction.ToggleLayout }
     if code == 204 { return HotkeyAction.ToggleFloat }
     if code == 205 { return HotkeyAction.RefreshLayout }
-    if code == 206 && active < bloodslides.engine.WORKSPACE_COUNT {
-        return HotkeyAction.SwitchWorkspace { ws: active + 1 }
-    }
-    if code == 207 && active > 1 {
-        return HotkeyAction.SwitchWorkspace { ws: active - 1 }
-    }
+    if code == 206 { return HotkeyAction.NextWorkspace }
+    if code == 207 { return HotkeyAction.PrevWorkspace }
     if code == 208 { return HotkeyAction.SwitchPreviousWorkspace }
     HotkeyAction.None
 }
@@ -161,7 +161,13 @@ pub fn window_frame_by_handle(handle: u64) -> Option<Rect> needs { MacWm } {
     .None
 }
 
-pub fn show_hud(active_ws: u64, occupied_mask: i32, subtitle: str) needs { MacWm } {
-    let bytes = std.bytes.of_str(subtitle)
-    MacWm.show_workspace_hud(active_ws.to_i32(), occupied_mask, bytes, bytes.len().to_i32())
+pub fn update_menubar(active_ws: u64, occupied_mask: u64, tray_csv: str) needs { MacWm } {
+    let tray_bytes = std.bytes.of_str(tray_csv)
+    MacWm.update_menubar(active_ws.to_i32(), occupied_mask, tray_bytes, tray_bytes.len().to_i32())
+}
+
+pub fn show_hud(active_ws: u64, occupied_mask: u64, tray_csv: str, subtitle: str) needs { MacWm } {
+    let tray_bytes = std.bytes.of_str(tray_csv)
+    let sub_bytes = std.bytes.of_str(subtitle)
+    MacWm.show_workspace_hud(active_ws.to_i32(), occupied_mask, tray_bytes, tray_bytes.len().to_i32(), sub_bytes, sub_bytes.len().to_i32())
 }

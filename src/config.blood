@@ -43,11 +43,11 @@ pub struct ShortcutsConfig {
     pub next_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Right" }
     pub prev_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Left" }
     pub previous_slide: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "Tab" }
-    pub focus_next: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "J" }
-    pub focus_prev: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "K" }
-    pub toggle_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "M" }
-    pub toggle_float: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "F" }
-    pub refresh_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "R" }
+    pub focus_next: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "]" }
+    pub focus_prev: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "[" }
+    pub toggle_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "/" }
+    pub toggle_float: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "," }
+    pub refresh_layout: ShortcutBinding = ShortcutBinding { modifiers: 2, key: "." }
 }
 
 @derive(std.Json)
@@ -60,15 +60,41 @@ pub struct WmConfig {
     pub shortcuts: ShortcutsConfig = ShortcutsConfig {}
 }
 
+pub fn all_slide_keys() -> Vec<str> {
+    [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    ]
+}
+
+pub fn slide_key_for(ws: u64) -> str {
+    let keys = all_slide_keys()
+    if ws >= 1 && ws <= keys.len() {
+        return keys[ws - 1].clone()
+    }
+    "$ws"
+}
+
 pub fn selectable_keys() -> Vec<str> {
     [
-        "Left", "Right", "Up", "Down", "Tab", "Space", "[", "]", "`",
+        "Left", "Right", "Up", "Down", "Tab", "Space",
+        "[", "]", "/", ",", ".", ";", "'", "-", "=", "`",
         "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
         "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
     ]
 }
 
 pub fn key_to_keycode(key: str) -> i32 {
+    if key == "1" { return 18 }
+    if key == "2" { return 19 }
+    if key == "3" { return 20 }
+    if key == "4" { return 21 }
+    if key == "5" { return 23 }
+    if key == "6" { return 22 }
+    if key == "7" { return 26 }
+    if key == "8" { return 28 }
+    if key == "9" { return 25 }
     if key == "A" { return 0 }
     if key == "S" { return 1 }
     if key == "D" { return 2 }
@@ -86,6 +112,8 @@ pub fn key_to_keycode(key: str) -> i32 {
     if key == "R" { return 15 }
     if key == "Y" { return 16 }
     if key == "T" { return 17 }
+    if key == "=" { return 24 }
+    if key == "-" { return 27 }
     if key == "]" { return 30 }
     if key == "O" { return 31 }
     if key == "U" { return 32 }
@@ -94,9 +122,14 @@ pub fn key_to_keycode(key: str) -> i32 {
     if key == "P" { return 35 }
     if key == "L" { return 37 }
     if key == "J" { return 38 }
+    if key == "'" { return 39 }
     if key == "K" { return 40 }
+    if key == ";" { return 41 }
+    if key == "," { return 43 }
+    if key == "/" { return 44 }
     if key == "N" { return 45 }
     if key == "M" { return 46 }
+    if key == "." { return 47 }
     if key == "Tab" { return 48 }
     if key == "Space" { return 49 }
     if key == "`" { return 50 }
@@ -143,12 +176,12 @@ pub fn format_shortcut(b: ShortcutBinding) -> str {
     "$m $k"
 }
 
-pub fn format_range_shortcut(mods: i64) -> str {
+pub fn format_slide_range_shortcut(mods: i64) -> str {
     let m = format_modifiers(mods)
     if m.is_empty() {
-        return "1–9"
+        return "1–9 / A–Z"
     }
-    "$m 1–9"
+    "$m 1–9 / A–Z"
 }
 
 pub fn toggle_modifier(mods: i64, bit: i64) -> i64 {
@@ -186,10 +219,13 @@ pub fn is_reserved_shortcut(b: ShortcutBinding) -> bool {
 
 pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
     let out: Vec<str> = []
-    if (sc.switch_slide_mods & 15) == 0 || (sc.move_window_mods & 15) == 0 {
-        out.push("1–9 slide shortcuts require at least one modifier.")
-    } else if (sc.switch_slide_mods & 15) == (sc.move_window_mods & 15) {
-        out.push("Switch slide and Move window cannot share ${format_range_shortcut(sc.switch_slide_mods)}.")
+    let keys = all_slide_keys()
+    let sw_mods = sc.switch_slide_mods & 15
+    let mv_mods = sc.move_window_mods & 15
+    if sw_mods == 0 || mv_mods == 0 {
+        out.push("Slide shortcuts require at least one modifier.")
+    } else if sw_mods == mv_mods {
+        out.push("Switch slide and Move window cannot share ${format_slide_range_shortcut(sw_mods)}.")
     }
 
     let names: Vec<str> = [
@@ -222,6 +258,17 @@ pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
             if bindings[i].modifiers == bindings[j].modifiers && bindings[i].key == bindings[j].key {
                 let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
                 out.push("${names[i]} and ${names[j]} both use $lbl.")
+            }
+        }
+        for k in 0..keys.len() {
+            if bindings[i].key == keys[k] {
+                if (bindings[i].modifiers & 15) == sw_mods {
+                    let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
+                    out.push("${names[i]} conflicts with Switch to Slide ${keys[k]} ($lbl).")
+                } else if (bindings[i].modifiers & 15) == mv_mods {
+                    let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
+                    out.push("${names[i]} conflicts with Move to Slide ${keys[k]} ($lbl).")
+                }
             }
         }
     }

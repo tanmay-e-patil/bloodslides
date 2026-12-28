@@ -1,6 +1,7 @@
 namespace bloodslides.engine
 
-pub const WORKSPACE_COUNT: u64 = 9
+pub const WORKSPACE_COUNT: u64 = 35
+pub const NUMERIC_WORKSPACE_COUNT: u64 = 9
 
 @derive(Copy, Eq)
 pub enum LayoutMode {
@@ -896,6 +897,35 @@ priv fn code_to_layout(code: u64) -> LayoutMode {
         1 => LayoutMode.TileHorizontal,
         _ => LayoutMode.TileVertical,
     }
+}
+
+pub fn visible_tray_workspaces(eng: WmEngine) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for ws in 1..=WORKSPACE_COUNT {
+        if ws == eng.active_workspace || workspace_window_count(eng, ws) > 0 {
+            out.push(ws)
+        }
+    }
+    out
+}
+
+pub fn next_swipe_workspace(eng: WmEngine, forward: bool) -> Option<u64> {
+    let tray = visible_tray_workspaces(eng)
+    for i in 0..tray.len() {
+        if tray[i] == eng.active_workspace {
+            if forward {
+                if i + 1 < tray.len() {
+                    return .Some(tray[i + 1])
+                }
+                return .None
+            }
+            if i > 0 {
+                return .Some(tray[i - 1])
+            }
+            return .None
+        }
+    }
+    .None
 }
 
 pub fn export_session(eng: WmEngine) -> bloodslides.config.SessionState {

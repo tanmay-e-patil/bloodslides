@@ -47,7 +47,7 @@ typedef struct {
 
 #define BS_MAX_WINDOWS 256
 #define BS_HOTKEY_QUEUE_CAP 64
-#define BS_MAX_HOTKEYS 48
+#define BS_MAX_HOTKEYS 128
 
 static BSWindowEntry g_windows[BS_MAX_WINDOWS];
 static int32_t g_window_count = 0;
@@ -114,7 +114,7 @@ void bs_drain_wake_fd(void) {
     while (read(g_wake_pipe[0], buf, sizeof(buf)) > 0) {}
 }
 
-enum { BSHudCount = 9 };
+enum { BSHudMaxCount = 35 };
 static const CGFloat BSHudWidth = 40;
 static const CGFloat BSHudHeight = 74;
 static const CGFloat BSHudStep = 32;
@@ -123,6 +123,38 @@ static const CGFloat BSHudPadding = 8;
 
 static BOOL g_theme_is_hex = NO;
 static int32_t g_theme_mode_code = 0;
+
+static NSString *bs_slide_label(int32_t ws) {
+    if (ws >= 1 && ws <= 9) {
+        return [NSString stringWithFormat:@"%d", ws];
+    }
+    if (ws >= 10 && ws <= 35) {
+        unichar ch = (unichar)('A' + (ws - 10));
+        return [NSString stringWithCharacters:&ch length:1];
+    }
+    return [NSString stringWithFormat:@"%d", ws];
+}
+
+static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t tray_len, int32_t fallback_ws) {
+    NSMutableArray<NSNumber *> *out = [NSMutableArray array];
+    if (tray_csv != NULL && tray_len > 0) {
+        NSString *raw = [[NSString alloc] initWithBytes:tray_csv length:(NSUInteger)tray_len encoding:NSUTF8StringEncoding];
+        if (raw != nil && raw.length > 0) {
+            NSArray<NSString *> *parts = [raw componentsSeparatedByString:@","];
+            for (NSString *p in parts) {
+                int32_t ws = [p intValue];
+                if (ws >= 1 && ws <= BSHudMaxCount) {
+                    [out addObject:@(ws)];
+                }
+            }
+        }
+    }
+    if (out.count == 0) {
+        int32_t ws = (fallback_ws >= 1 && fallback_ws <= BSHudMaxCount) ? fallback_ws : 1;
+        [out addObject:@(ws)];
+    }
+    return out;
+}
 
 @interface BSHudSlide : NSView
 @property NSInteger number;
@@ -151,7 +183,7 @@ static int32_t g_theme_mode_code = 0;
     [[NSColor colorWithWhite:1 alpha:0.16] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4, 44, 32, 25) xRadius:2 yRadius:2] fill];
     NSColor *ink = light ? NSColor.blackColor : NSColor.whiteColor;
-    NSString *digit = [NSString stringWithFormat:@"%ld", (long)self.number];
+    NSString *digit = bs_slide_label((int32_t)self.number);
     NSDictionary *attrs = @{
         NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName: [ink colorWithAlphaComponent:self.selected || self.occupied ? 1 : 0.68]
@@ -168,41 +200,65 @@ static int32_t g_theme_mode_code = 0;
 @end
 
 @interface BSHudView : NSView
-- (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask;
+- (void)showWorkspace:(int32_t)active occupiedMask:(uint64_t)mask tray:(NSArray<NSNumber *> *)tray;
 @end
 
 @implementation BSHudView {
-    BSHudSlide *_slides[BSHudCount];
+    NSMutableArray<BSHudSlide *> *_slides;
+    NSArray<NSNumber *> *_tray;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
     self.wantsLayer = YES;
-    for (int i = 0; i < BSHudCount; i++) {
-        NSRect rect = NSMakeRect(BSHudPadding + i * BSHudStep, BSHudPadding, BSHudWidth, BSHudHeight);
+    _slides = [NSMutableArray array];
+    _tray = @[];
+    return self;
+}
+
+- (void)rebuildSlides:(NSArray<NSNumber *> *)tray {
+    for (BSHudSlide *slide in _slides) {
+        [slide removeFromSuperview];
+    }
+    [_slides removeAllObjects];
+    _tray = [tray copy];
+    NSUInteger count = _tray.count;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSRect rect = NSMakeRect(BSHudPadding + (CGFloat)i * BSHudStep, BSHudPadding, BSHudWidth, BSHudHeight);
         BSHudSlide *slide = [[BSHudSlide alloc] initWithFrame:rect];
-        slide.number = i + 1;
+        slide.number = _tray[i].integerValue;
         slide.wantsLayer = YES;
         slide.layer.shadowOpacity = 0.42;
         slide.layer.shadowOffset = CGSizeMake(0, -2);
         slide.layer.shadowRadius = 3;
         [self addSubview:slide];
-        _slides[i] = slide;
+        [_slides addObject:slide];
     }
-    return self;
 }
 
-- (void)showWorkspace:(int32_t)active occupiedMask:(int32_t)mask {
+- (void)showWorkspace:(int32_t)active occupiedMask:(uint64_t)mask tray:(NSArray<NSNumber *> *)tray {
+    if (![_tray isEqualToArray:tray]) {
+        [self rebuildSlides:tray];
+    }
     BOOL reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    for (int i = 0; i < BSHudCount; i++) {
-        BSHudSlide *slide = _slides[i];
-        slide.selected = slide.number == active;
-        slide.occupied = (mask & (1 << i)) != 0;
+    NSInteger activePos = 0;
+    NSInteger count = (NSInteger)_slides.count;
+    for (NSInteger i = 0; i < count; i++) {
+        if (_slides[(NSUInteger)i].number == active) {
+            activePos = i;
+            break;
+        }
+    }
+    for (NSInteger i = 0; i < count; i++) {
+        BSHudSlide *slide = _slides[(NSUInteger)i];
+        NSInteger ws = slide.number;
+        slide.selected = ws == active;
+        slide.occupied = (ws >= 1 && ws <= 63) && ((mask & (1ULL << (uint64_t)(ws - 1))) != 0);
         slide.needsDisplay = YES;
         CALayer *layer = slide.layer;
         // Stack both sides toward the selected slide so its edges stay exposed.
-        layer.zPosition = BSHudCount - labs(slide.number - active);
+        layer.zPosition = (CGFloat)(count - labs(i - activePos));
         CGFloat y = BSHudPadding + (slide.selected ? BSHudLift : 0);
         if (NSMinY(slide.frame) == y) continue;
         CGFloat start = (layer.presentationLayer ?: layer).position.y;
@@ -283,7 +339,7 @@ void bs_raise_controls_window(void) {
 
 - (void)onSelectWorkspace:(NSMenuItem *)sender {
     int32_t ws = (int32_t)sender.tag;
-    if (ws >= 1 && ws <= 9) {
+    if (ws >= 1 && ws <= BSHudMaxCount) {
         bs_push_hotkey_event(ws);
     }
 }
@@ -350,9 +406,11 @@ void bs_raise_controls_window(void) {
 static id g_command_monitor;
 static NSStatusItem *g_status_item = nil;
 static BSMenuTarget *g_menu_target = nil;
-static NSMenuItem *g_ws_menu_items[9] = {0};
+static NSMutableArray<NSMenuItem *> *g_ws_menu_items = nil;
+static NSMenuItem *g_ws_separator_item = nil;
 static int32_t g_last_menubar_ws = -1;
-static int32_t g_last_menubar_mask = -1;
+static uint64_t g_last_menubar_mask = UINT64_MAX;
+static NSString *g_last_menubar_tray = nil;
 
 typedef struct {
     uint64_t handle;
@@ -2137,10 +2195,11 @@ void bs_unregister_hotkeys(void) {
         g_status_item = nil;
         g_menu_target = nil;
         g_last_menubar_ws = -1;
-        g_last_menubar_mask = -1;
-        for (int i = 0; i < 9; i++) {
-            g_ws_menu_items[i] = nil;
-        }
+        g_last_menubar_mask = UINT64_MAX;
+        g_last_menubar_tray = nil;
+        [g_ws_menu_items removeAllObjects];
+        g_ws_menu_items = nil;
+        g_ws_separator_item = nil;
         for (int i = 0; i < 3; i++) {
             g_theme_menu_items[i] = nil;
         }
@@ -2256,14 +2315,17 @@ void bs_set_theme(int32_t is_hex, int32_t mode_code) {
     });
 }
 
-void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
-    if (g_status_item != nil && active_ws == g_last_menubar_ws && occupied_mask == g_last_menubar_mask) {
+void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len) {
+    NSArray<NSNumber *> *tray = bs_parse_tray_csv(tray_csv, tray_len, active_ws);
+    NSString *trayKey = [tray componentsJoinedByString:@","];
+    if (g_status_item != nil && active_ws == g_last_menubar_ws && occupied_mask == g_last_menubar_mask && [trayKey isEqualToString:g_last_menubar_tray]) {
         return;
     }
     BOOL switched = g_last_menubar_ws > 0 && active_ws != g_last_menubar_ws;
     if (switched) bs_request_slide_audio(YES);
     g_last_menubar_ws = active_ws;
     g_last_menubar_mask = occupied_mask;
+    g_last_menubar_tray = trayKey;
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             if (g_status_item == nil) {
@@ -2271,6 +2333,7 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
                 g_menu_target = [[BSMenuTarget alloc] init];
                 g_status_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+                g_ws_menu_items = [NSMutableArray array];
 
                 NSStatusBarButton *btn = g_status_item.button;
                 if (btn != nil) {
@@ -2284,16 +2347,8 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
 
                 NSMenu *menu = [[NSMenu alloc] initWithTitle:@"bloodslides"];
                 menu.delegate = g_menu_target;
-                for (int i = 1; i <= 9; i++) {
-                    NSString *title = [NSString stringWithFormat:@"Slide %d", i];
-                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(onSelectWorkspace:) keyEquivalent:@""];
-                    item.target = g_menu_target;
-                    item.tag = i;
-                    [menu addItem:item];
-                    g_ws_menu_items[i - 1] = item;
-                }
-
-                [menu addItem:[NSMenuItem separatorItem]];
+                g_ws_separator_item = [NSMenuItem separatorItem];
+                [menu addItem:g_ws_separator_item];
 
                 NSMenuItem *layoutItem = [[NSMenuItem alloc] initWithTitle:@"Cycle Layout" action:@selector(onToggleLayout:) keyEquivalent:@""];
                 layoutItem.target = g_menu_target;
@@ -2371,23 +2426,37 @@ void bs_update_menubar(int32_t active_ws, int32_t occupied_mask) {
             }
 
             if (g_status_item.button != nil) {
-                g_status_item.button.title = [NSString stringWithFormat:@" %d", active_ws];
+                g_status_item.button.title = [NSString stringWithFormat:@" %@", bs_slide_label(active_ws)];
             }
 
-            for (int i = 1; i <= 9; i++) {
-                NSMenuItem *item = g_ws_menu_items[i - 1];
-                if (item == nil) continue;
-                BOOL occupied = ((occupied_mask & (1 << (i - 1))) != 0);
-                item.state = (i == active_ws) ? NSControlStateValueOn : NSControlStateValueOff;
-                item.title = occupied
-                    ? [NSString stringWithFormat:@"Slide %d  •", i]
-                    : [NSString stringWithFormat:@"Slide %d", i];
+            NSMenu *menu = g_status_item.menu;
+            if (menu != nil && g_ws_menu_items != nil) {
+                for (NSMenuItem *oldItem in g_ws_menu_items) {
+                    [menu removeItem:oldItem];
+                }
+                [g_ws_menu_items removeAllObjects];
+                NSInteger insertIdx = 0;
+                for (NSNumber *wsNum in tray) {
+                    int32_t ws = wsNum.intValue;
+                    BOOL occupied = (ws >= 1 && ws <= 63) && ((occupied_mask & (1ULL << (uint64_t)(ws - 1))) != 0);
+                    NSString *lbl = bs_slide_label(ws);
+                    NSString *title = occupied
+                        ? [NSString stringWithFormat:@"Slide %@  •", lbl]
+                        : [NSString stringWithFormat:@"Slide %@", lbl];
+                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(onSelectWorkspace:) keyEquivalent:@""];
+                    item.target = g_menu_target;
+                    item.tag = ws;
+                    item.state = (ws == active_ws) ? NSControlStateValueOn : NSControlStateValueOff;
+                    [menu insertItem:item atIndex:insertIdx++];
+                    [g_ws_menu_items addObject:item];
+                }
             }
         }
     });
 }
 
-void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8_t *subtitle, int32_t subtitle_len) {
+void bs_show_workspace_hud(int32_t active_ws, uint64_t occupied_mask, const uint8_t *tray_csv, int32_t tray_len, const uint8_t *subtitle, int32_t subtitle_len) {
+    NSArray<NSNumber *> *tray = bs_parse_tray_csv(tray_csv, tray_len, active_ws);
     NSString *subStr = @"";
     if (subtitle != NULL && subtitle_len > 0) {
         NSString *decoded = [[NSString alloc] initWithBytes:subtitle length:(NSUInteger)subtitle_len encoding:NSUTF8StringEncoding];
@@ -2398,8 +2467,10 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
 
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
+            NSInteger count = (NSInteger)tray.count;
+            if (count < 1) count = 1;
             const CGFloat hudH = BSHudHeight + BSHudLift + 2 * BSHudPadding;
-            const CGFloat hudW = BSHudWidth + (BSHudCount - 1) * BSHudStep + 2 * BSHudPadding;
+            const CGFloat hudW = BSHudWidth + (CGFloat)(count - 1) * BSHudStep + 2 * BSHudPadding;
 
             NSScreen *screen = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
             NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
@@ -2433,9 +2504,10 @@ void bs_show_workspace_hud(int32_t active_ws, int32_t occupied_mask, const uint8
                 g_hud_view = view;
             } else {
                 [g_hud_panel setFrame:frame display:NO];
+                [g_hud_view setFrame:NSMakeRect(0, 0, hudW, hudH)];
             }
 
-            [g_hud_view showWorkspace:active_ws occupiedMask:occupied_mask];
+            [g_hud_view showWorkspace:active_ws occupiedMask:occupied_mask tray:tray];
             [g_hud_panel setAccessibilityLabel:subStr];
 
             g_hud_generation++;

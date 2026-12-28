@@ -214,11 +214,46 @@ test "app_rules_match_substring_case_insensitive_and_move_existing" {
 }
 
 test "swipes_switch_one_workspace_without_wrapping" {
-    assert bloodslides.macos.decode_hotkey(206, 4) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 5 }
-    assert bloodslides.macos.decode_hotkey(207, 4) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 3 }
-    assert bloodslides.macos.decode_hotkey(206, WORKSPACE_COUNT) == bloodslides.macos.HotkeyAction.None
-    assert bloodslides.macos.decode_hotkey(207, 1) == bloodslides.macos.HotkeyAction.None
+    assert bloodslides.macos.decode_hotkey(206, 4) == bloodslides.macos.HotkeyAction.NextWorkspace
+    assert bloodslides.macos.decode_hotkey(207, 4) == bloodslides.macos.HotkeyAction.PrevWorkspace
     assert bloodslides.macos.decode_hotkey(208, 4) == bloodslides.macos.HotkeyAction.SwitchPreviousWorkspace
+    assert bloodslides.macos.decode_hotkey(15, 1) == bloodslides.macos.HotkeyAction.SwitchWorkspace { ws: 15 }
+    assert bloodslides.macos.decode_hotkey(115, 1) == bloodslides.macos.HotkeyAction.MoveToWorkspace { ws: 15 }
+
+    let eng = new_engine(true)
+    // Empty engine only shows the active slide in the tray.
+    let empty_tray = visible_tray_workspaces(eng)
+    assert empty_tray.len() == 1
+    assert empty_tray[0] == 1
+    assert next_swipe_workspace(eng, true) == .None
+    assert next_swipe_workspace(eng, false) == .None
+
+    // Occupied numeric slides only show active + occupied in the tray, and swipe walks them.
+    let snaps: Vec<bloodslides.macos.WindowSnapshot> = [
+        make_snap(10, "Finder", "Home", true),
+        make_snap(20, "Rex", "Shell", false),
+    ]
+    let _ = sync_windows(mut eng, snaps, [])
+    let _ = move_window_to_workspace(mut eng, 10, 2)
+    let _ = move_window_to_workspace(mut eng, 20, 5)
+    switch_workspace(mut eng, 2)
+    let num_tray = visible_tray_workspaces(eng)
+    assert num_tray.len() == 2
+    assert num_tray[0] == 2
+    assert num_tray[1] == 5
+    assert next_swipe_workspace(eng, true) == .Some(5)
+    assert next_swipe_workspace(eng, false) == .None
+
+    // Letter slides behave identically.
+    let _ = move_window_to_workspace(mut eng, 10, 15) // F
+    let _ = move_window_to_workspace(mut eng, 20, 27) // R
+    switch_workspace(mut eng, 15)
+    let tray = visible_tray_workspaces(eng)
+    assert tray.len() == 2
+    assert tray[0] == 15
+    assert tray[1] == 27
+    assert next_swipe_workspace(eng, true) == .Some(27)
+    assert next_swipe_workspace(eng, false) == .None
 }
 
 test "switch_to_previous_workspace_toggles_back_and_forth" {
@@ -655,16 +690,30 @@ test "shortcut_defaults_formatting_and_keycodes" {
     let sc = bloodslides.config.ShortcutsConfig {}
     assert sc.trackpad_swipe
     assert bloodslides.config.shortcut_conflicts(sc).is_empty()
-    assert bloodslides.config.format_range_shortcut(sc.switch_slide_mods) == "⌥ 1–9"
-    assert bloodslides.config.format_range_shortcut(sc.move_window_mods) == "⌥ ⇧ 1–9"
+    assert bloodslides.config.format_slide_range_shortcut(sc.switch_slide_mods) == "⌥ 1–9 / A–Z"
+    assert bloodslides.config.format_slide_range_shortcut(sc.move_window_mods) == "⌥ ⇧ 1–9 / A–Z"
+    assert bloodslides.config.slide_key_for(1) == "1"
+    assert bloodslides.config.slide_key_for(10) == "A"
+    assert bloodslides.config.slide_key_for(15) == "F"
+    assert bloodslides.config.slide_key_for(27) == "R"
+    assert bloodslides.config.slide_key_for(35) == "Z"
     assert bloodslides.config.format_shortcut(sc.next_slide) == "⌥ →"
     assert bloodslides.config.format_shortcut(sc.prev_slide) == "⌥ ←"
     assert bloodslides.config.format_shortcut(sc.previous_slide) == "⌥ Tab"
+    assert bloodslides.config.format_shortcut(sc.focus_next) == "⌥ ]"
+    assert bloodslides.config.format_shortcut(sc.focus_prev) == "⌥ ["
+    assert bloodslides.config.format_shortcut(sc.toggle_layout) == "⌥ /"
+    assert bloodslides.config.format_shortcut(sc.toggle_float) == "⌥ ,"
+    assert bloodslides.config.format_shortcut(sc.refresh_layout) == "⌥ ."
     assert bloodslides.config.key_to_keycode("Left") == 123
     assert bloodslides.config.key_to_keycode("Right") == 124
     assert bloodslides.config.key_to_keycode("Tab") == 48
-    assert bloodslides.config.key_to_keycode("J") == 38
-    assert bloodslides.config.key_to_keycode("M") == 46
+    assert bloodslides.config.key_to_keycode("/") == 44
+    assert bloodslides.config.key_to_keycode(",") == 43
+    assert bloodslides.config.key_to_keycode(".") == 47
+    assert bloodslides.config.key_to_keycode("1") == 18
+    assert bloodslides.config.key_to_keycode("F") == 3
+    assert bloodslides.config.key_to_keycode("R") == 15
 }
 
 test "shortcut_modifier_toggle_and_key_step" {
@@ -686,13 +735,19 @@ test "shortcut_conflicts_detect_duplicates_and_reserved" {
     assert !bloodslides.config.shortcut_conflicts(sc).is_empty()
 
     let sc2 = bloodslides.config.ShortcutsConfig {}
-    sc2.toggle_float = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_OPTION, key: "M" }
+    sc2.toggle_float = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_OPTION, key: "/" }
     assert !bloodslides.config.shortcut_conflicts(sc2).is_empty()
 
     let sc3 = bloodslides.config.ShortcutsConfig {}
     sc3.refresh_layout = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_COMMAND, key: "Q" }
     assert bloodslides.config.is_reserved_shortcut(sc3.refresh_layout)
     assert !bloodslides.config.shortcut_conflicts(sc3).is_empty()
+
+    // Binding an action to a letter key with slide modifiers flags a conflict.
+    let sc4 = bloodslides.config.ShortcutsConfig {}
+    assert bloodslides.config.shortcut_conflicts(sc4).is_empty()
+    sc4.toggle_float = bloodslides.config.ShortcutBinding { modifiers: bloodslides.config.MOD_OPTION, key: "F" }
+    assert !bloodslides.config.shortcut_conflicts(sc4).is_empty()
 }
 
 test "wm_config_json_backward_compatible_without_shortcuts" {
