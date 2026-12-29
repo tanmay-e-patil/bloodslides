@@ -279,13 +279,45 @@
       opacity: 1;
     }
 
-    /* Interactive Workspace Deck (mirrors Blood Hex studio rack) */
+    /* Video walkthrough */
     .demo-video {
       display: block;
       width: 100%;
       height: auto;
       border-radius: 12px;
       border: 1px solid var(--line);
+    }
+
+    .chapters:not([hidden]) {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .chapters button {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 3px 9px;
+      padding: 10px 0;
+      background: transparent;
+      border: none;
+      border-top: 2px solid var(--line-strong);
+      font: 500 13px/1.4 var(--sans);
+      text-align: left;
+      cursor: pointer;
+      color: var(--ink-2);
+    }
+
+    .chapters time { font: 12px var(--mono); }
+    .chapters button:hover, .chapters [aria-current] { color: var(--ink); }
+    .chapters [aria-current] { border-color: var(--accent); }
+    .chapters [aria-current] time { color: #ff6878; }
+    .chapters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    @media (max-width: 580px) {
+      .chapters time { width: 100%; }
     }
 
     /* Native disclosures keep the controls usable without JavaScript. */
@@ -878,11 +910,16 @@
       </section>
 
       <video class="demo-video" controls playsinline preload="metadata"
-             width="1600" height="900" poster="bloodslides-demo.jpg"
-             aria-label="Switching between three slides with keyboard shortcuts and slide sounds">
-        <source src="bloodslides-demo.mp4" type="video/mp4">
-        <a href="bloodslides-demo.mp4">Watch the slide demo with sound</a>
+             width="1600" height="900" poster="bloodslides-demo.jpg?v=2"
+             aria-label="Move Preview from the editor to Notes on slide 2, then switch between full-size and split layouts.">
+        <source src="bloodslides-demo.mp4?v=2" type="video/mp4">
+        <a href="bloodslides-demo.mp4?v=2">Watch the slide demo with sound</a>
       </video>
+      <div class="chapters" role="group" aria-label="Play demo from chapter" hidden>
+        <button type="button" data-start="0"><time datetime="PT0S">0:00</time>Switch slides</button>
+        <button type="button" data-start="6.9"><time datetime="PT6.9S">0:07</time>Move a window</button>
+        <button type="button" data-start="11.9"><time datetime="PT11.9S">0:12</time>Change layout</button>
+      </div>
 
       <div class="accordion">
         <details>
@@ -1069,6 +1106,26 @@
     })
     bindCopyButtons()
     initStage()
+
+    const video = document.querySelector(".demo-video")
+    const chapters = document.querySelector(".chapters")
+    const buttons = [...chapters.querySelectorAll("button")]
+    function markChapter() {
+      const current = buttons.filter(button => Number(button.dataset.start) <= video.currentTime).pop()
+      for (const button of buttons) {
+        if (button === current) button.setAttribute("aria-current", "true")
+        else button.removeAttribute("aria-current")
+      }
+    }
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        video.currentTime = Number(button.dataset.start)
+        video.play().catch(() => { video.focus() })
+      })
+    }
+    video.addEventListener("timeupdate", markChapter)
+    markChapter()
+    chapters.hidden = false
   </script>
 </body>
 </html>
