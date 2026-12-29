@@ -92,7 +92,7 @@ const WINDOWS_META = [
     title: "Control Center · Themes & App Rules",
     tag: "settings",
     lines: [
-      "Default layout: Monocle · Inner gap: 8 px",
+      "Default layout: Split · Inner gap: 8 px",
       "Theme: Auto",
       "Rules: Ghostty → 1 · Safari → 2 · Slack → 3",
     ],
