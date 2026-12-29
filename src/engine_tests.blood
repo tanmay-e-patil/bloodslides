@@ -773,17 +773,49 @@ test "shortcut_defaults_formatting_and_keycodes" {
     assert bloodslides.config.key_to_keycode("R") == 15
 }
 
-test "shortcut_modifier_toggle_and_key_step" {
-    // Cannot turn off the last active modifier
-    assert bloodslides.config.toggle_modifier(bloodslides.config.MOD_OPTION, bloodslides.config.MOD_OPTION) == bloodslides.config.MOD_OPTION
-    // Can add and remove another modifier
-    let opt_ctrl = bloodslides.config.toggle_modifier(bloodslides.config.MOD_OPTION, bloodslides.config.MOD_CONTROL)
-    assert opt_ctrl == (bloodslides.config.MOD_OPTION | bloodslides.config.MOD_CONTROL)
-    assert bloodslides.config.toggle_modifier(opt_ctrl, bloodslides.config.MOD_OPTION) == bloodslides.config.MOD_CONTROL
+test "disabled shortcuts survive JSON and release their keys" {
+    let sc = bloodslides.config.ShortcutsConfig {}
+    sc.switch_slide_mods = 0
+    sc.move_window_mods = 0
+    sc.next_slide.modifiers = 0
+    sc.prev_slide.modifiers = 0
+    let raw = std.json.encode(sc)
+    let decoded = try { std.json.decode<bloodslides.config.ShortcutsConfig>(raw)? } catch {
+        std.json.Bad { .. } => bloodslides.config.ShortcutsConfig {},
+    }
+    assert decoded == sc
+    assert bloodslides.config.shortcut_conflicts(decoded).is_empty()
+    assert bloodslides.config.format_shortcut(decoded.next_slide) == "Disabled"
+    assert bloodslides.config.format_slide_range_shortcut(0) == "Disabled"
+    assert bloodslides.config.conflict_with(decoded, 5, bloodslides.config.ShortcutBinding { modifiers: 2, key: "Right" }) == -1
+}
 
-    assert bloodslides.config.step_key("Left", 1) == "Right"
-    assert bloodslides.config.step_key("Left", -1) == "Z"
-    assert bloodslides.config.step_key("Z", 1) == "Left"
+test "shortcut swaps are atomic and cannot displace a slide range" {
+    let defaults = bloodslides.config.ShortcutsConfig {}
+    let sc = bloodslides.config.copy_shortcuts(defaults)
+    assert sc == defaults
+    assert bloodslides.config.conflict_with(sc, 2, defaults.focus_next) == 5
+    assert bloodslides.config.swap_candidate(mut sc, 2, 5, defaults.focus_next)
+    assert sc.next_slide == defaults.focus_next
+    assert sc.focus_next == defaults.next_slide
+    assert bloodslides.config.shortcut_conflicts(sc).is_empty()
+    let letter = bloodslides.config.ShortcutBinding { modifiers: 2, key: "F" }
+    assert bloodslides.config.conflict_with(sc, 3, letter) == 0
+    assert !bloodslides.config.swap_candidate(mut sc, 3, 0, letter)
+    assert sc.prev_slide == defaults.prev_slide
+    assert bloodslides.config.swap_candidate(mut sc, 0, 1, bloodslides.config.binding(defaults, 1))
+    assert sc.switch_slide_mods == 6 && sc.move_window_mods == 2
+}
+
+test "shortcut draft validation and range collisions" {
+    let sc = bloodslides.config.ShortcutsConfig {}
+    sc.focus_next = bloodslides.config.ShortcutBinding { modifiers: 1, key: "A" }
+    assert bloodslides.config.conflict_with(sc, 0, bloodslides.config.ShortcutBinding { modifiers: 1 }) == 5
+    assert !bloodslides.config.binding_error(0, bloodslides.config.ShortcutBinding { modifiers: 8 }).is_empty()
+    assert !bloodslides.config.binding_error(2, bloodslides.config.ShortcutBinding { modifiers: 0, key: "A" }).is_empty()
+    for k in bloodslides.config.selectable_keys() {
+        assert bloodslides.config.key_to_keycode(k) >= 0
+    }
 }
 
 test "shortcut_conflicts_detect_duplicates_and_reserved" {

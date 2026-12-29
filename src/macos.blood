@@ -86,6 +86,8 @@ pub extern service MacWm {
     fn open_settings_helper() = "bs_open_settings_helper"
     fn ipc_poll_cmd(@ptr mut buf: [u8], cap: i32) -> i32 = "bs_ipc_poll_cmd"
     fn ipc_send_cmd(@ptr cmd: [u8], len: i32) -> i32 = "bs_ipc_send_cmd"
+    fn capture_shortcut(enabled: i32) = "bs_capture_shortcut"
+    fn take_shortcut() -> i32 = "bs_take_shortcut"
     fn settings_init() = "bs_settings_init"
     fn settings_poll_event() -> i32 = "bs_settings_poll_event"
 }

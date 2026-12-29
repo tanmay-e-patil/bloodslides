@@ -76,6 +76,8 @@ void bs_daemon_shutdown(void);
 void bs_open_settings_helper(void);
 int32_t bs_ipc_poll_cmd(uint8_t *buf, int32_t cap);
 int32_t bs_ipc_send_cmd(const uint8_t *cmd, int32_t len);
+void bs_capture_shortcut(int32_t enabled);
+int32_t bs_take_shortcut(void);
 void bs_settings_init(void);
 int32_t bs_settings_poll_event(void);
 

@@ -837,6 +837,7 @@ static void bs_window_changed(AXObserverRef observer, AXUIElementRef element,
         bs_schedule_retry(0.08);
 }
 
+static atomic_bool g_recording_shortcut = false;
 static pid_t g_settings_pid = 0;
 
 static bool bs_is_own_pid(pid_t pid) {
@@ -1955,6 +1956,7 @@ static CGEventRef bs_event_tap_callback(CGEventTapProxy proxy, CGEventType type,
         }
         return event;
     }
+    if (atomic_load(&g_recording_shortcut)) return event;
     if (type == kCGEventFlagsChanged) {
         uint32_t kc = (uint32_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
         uint32_t mods = bs_cgevent_mod_mask(CGEventGetFlags(event));
@@ -2858,6 +2860,10 @@ static void bs_get_socket_path(char *out, size_t cap) {
 static void bs_ipc_push_cmd(const char *cmd, size_t len) {
     while (len > 0 && (cmd[len - 1] == '\n' || cmd[len - 1] == '\r')) len--;
     if (len == 0) return;
+    if (len == 8 && memcmp(cmd, "capture", 7) == 0) {
+        atomic_store(&g_recording_shortcut, g_settings_pid > 0 && cmd[7] == '1');
+        return;
+    }
     if (len >= BS_IPC_CMD_MAX) len = BS_IPC_CMD_MAX - 1;
     pthread_mutex_lock(&g_ipc_lock);
     int32_t next_tail = (g_ipc_tail + 1) % BS_IPC_QUEUE_CAP;
@@ -2913,6 +2919,7 @@ static void bs_cleanup_dead_helper(void) {
     int status = 0;
     pid_t r = waitpid(g_settings_pid, &status, WNOHANG);
     if (r == g_settings_pid || (r < 0 && errno == ECHILD)) {
+        atomic_store(&g_recording_shortcut, false);
         g_settings_pid = 0;
         g_settings_visible = NO;
         if (g_settings_proc_src != nil) {
@@ -3084,6 +3091,7 @@ void bs_daemon_shutdown(void) {
         kill(g_settings_pid, SIGTERM);
         int status = 0;
         (void)waitpid(g_settings_pid, &status, WNOHANG);
+        atomic_store(&g_recording_shortcut, false);
         g_settings_pid = 0;
         g_settings_visible = NO;
     }
@@ -3101,9 +3109,58 @@ void bs_daemon_shutdown(void) {
     }
 }
 
+// Settings runs on the AppKit thread. Only capture events delivered to this app.
+static bool g_capture_active;
+static int32_t g_capture_result;
+
+void bs_capture_shortcut(int32_t enabled) {
+    g_capture_result = 0;
+    if (g_capture_active == (enabled != 0)) return;
+    g_capture_active = enabled != 0;
+    bs_ipc_send_cmd((const uint8_t *)(enabled ? "capture1" : "capture0"), 8);
+}
+
+int32_t bs_take_shortcut(void) {
+    int32_t result = g_capture_result;
+    g_capture_result = 0;
+    return result;
+}
+
+static void bs_finish_capture(int32_t result) {
+    bs_capture_shortcut(0);
+    g_capture_result = result;
+    bs_signal_wake();
+}
+
+// Blood dequeues keyboard events itself and normally never calls sendEvent:
+// for them. Intercept only dequeued key-downs in the settings process.
+@interface BSSettingsApplication : NSApplication
+@end
+
+@implementation BSSettingsApplication
+- (NSEvent *)nextEventMatchingMask:(NSEventMask)mask untilDate:(NSDate *)date
+                            inMode:(NSRunLoopMode)mode dequeue:(BOOL)dequeue {
+    NSEvent *event = [super nextEventMatchingMask:mask untilDate:date inMode:mode dequeue:dequeue];
+    if (!dequeue || !g_capture_active || event.type != NSEventTypeKeyDown) return event;
+    if (event.isARepeat) return nil;
+
+    uint32_t mods = bs_cgevent_mod_mask((CGEventFlags)event.modifierFlags);
+    if (event.keyCode == kVK_Escape) {
+        bs_finish_capture(-1);
+    } else if ((mods == 0 || mods == 4) && event.keyCode == kVK_Tab) {
+        bs_finish_capture(-1);
+        return event;
+    } else {
+        // Offset by one because the physical A key is keycode zero.
+        bs_finish_capture(1 + (int32_t)(mods * 256 + event.keyCode));
+    }
+    return nil;
+}
+@end
+
 void bs_settings_init(void) {
     @autoreleasepool {
-        [NSApplication sharedApplication];
+        [BSSettingsApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         signal(SIGUSR1, SIG_IGN);
         signal(SIGTERM, SIG_IGN);
@@ -3129,6 +3186,10 @@ void bs_settings_init(void) {
             dispatch_resume(st);
         }
         if (g_settings_cmd_monitor == nil) {
+            [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification
+                object:NSApp queue:nil usingBlock:^(NSNotification *note) {
+                    if (g_capture_active) bs_finish_capture(-1);
+                }];
             g_settings_cmd_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
                 handler:^NSEvent *(NSEvent *event) {
                     if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) != NSEventModifierFlagCommand)

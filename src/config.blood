@@ -86,6 +86,7 @@ pub fn selectable_keys() -> Vec<str> {
         "[", "]", "/", ",", ".", ";", "'", "-", "=", "`",
         "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
         "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
 }
 
@@ -172,6 +173,7 @@ pub fn format_modifiers(mods: i64) -> str {
 }
 
 pub fn format_shortcut(b: ShortcutBinding) -> str {
+    if b.modifiers == 0 { return "Disabled" }
     let m = format_modifiers(b.modifiers)
     let k = key_display_label(b.key)
     if m.is_empty() {
@@ -183,32 +185,9 @@ pub fn format_shortcut(b: ShortcutBinding) -> str {
 pub fn format_slide_range_shortcut(mods: i64) -> str {
     let m = format_modifiers(mods)
     if m.is_empty() {
-        return "1–9 / A–Z"
+        return "Disabled"
     }
     "$m 1–9 / A–Z"
-}
-
-pub fn toggle_modifier(mods: i64, bit: i64) -> i64 {
-    let next = mods ^ bit
-    if (next & 15) == 0 {
-        return mods
-    }
-    next & 15
-}
-
-pub fn step_key(current: str, delta: i64) -> str {
-    let keys = selectable_keys()
-    let n = keys.len().to_i64()
-    let idx: i64 = 0
-    for i in 0..keys.len() {
-        if keys[i] == current {
-            idx = i.to_i64()
-            break
-        }
-    }
-    let next = (idx + delta) % n
-    let wrapped = if next < 0 { next + n } else { next }
-    keys[wrapped.to_u64()].clone()
 }
 
 pub fn is_reserved_shortcut(b: ShortcutBinding) -> bool {
@@ -221,67 +200,129 @@ pub fn is_reserved_shortcut(b: ShortcutBinding) -> bool {
     false
 }
 
+// Range actions use an empty key. A zero modifier mask explicitly disables a binding.
+pub fn action_name(action: u64) -> str {
+    match action {
+        0 => "Switch to slide",
+        1 => "Move window to slide",
+        2 => "Next slide",
+        3 => "Previous slide",
+        4 => "Last visited slide",
+        5 => "Focus next window",
+        6 => "Focus previous window",
+        7 => "Cycle layout",
+        8 => "Toggle float",
+        9 => "Sync layout",
+        10 => "Flip split axis",
+        11 => "Grow focused pane",
+        12 => "Shrink focused pane",
+        13 => "Swap pane",
+        _ => "",
+    }
+}
+
+pub fn binding(sc: ShortcutsConfig, action: u64) -> ShortcutBinding {
+    match action {
+        0 => ShortcutBinding { modifiers: sc.switch_slide_mods, key: "" },
+        1 => ShortcutBinding { modifiers: sc.move_window_mods, key: "" },
+        2 => ShortcutBinding { modifiers: sc.next_slide.modifiers, key: sc.next_slide.key.clone() },
+        3 => ShortcutBinding { modifiers: sc.prev_slide.modifiers, key: sc.prev_slide.key.clone() },
+        4 => ShortcutBinding { modifiers: sc.previous_slide.modifiers, key: sc.previous_slide.key.clone() },
+        5 => ShortcutBinding { modifiers: sc.focus_next.modifiers, key: sc.focus_next.key.clone() },
+        6 => ShortcutBinding { modifiers: sc.focus_prev.modifiers, key: sc.focus_prev.key.clone() },
+        7 => ShortcutBinding { modifiers: sc.toggle_layout.modifiers, key: sc.toggle_layout.key.clone() },
+        8 => ShortcutBinding { modifiers: sc.toggle_float.modifiers, key: sc.toggle_float.key.clone() },
+        9 => ShortcutBinding { modifiers: sc.refresh_layout.modifiers, key: sc.refresh_layout.key.clone() },
+        10 => ShortcutBinding { modifiers: sc.flip_split.modifiers, key: sc.flip_split.key.clone() },
+        11 => ShortcutBinding { modifiers: sc.resize_grow.modifiers, key: sc.resize_grow.key.clone() },
+        12 => ShortcutBinding { modifiers: sc.resize_shrink.modifiers, key: sc.resize_shrink.key.clone() },
+        13 => ShortcutBinding { modifiers: sc.swap_pane.modifiers, key: sc.swap_pane.key.clone() },
+        _ => ShortcutBinding {},
+    }
+}
+
+pub fn set_binding(mut sc: ShortcutsConfig, action: u64, move value: ShortcutBinding) {
+    match action {
+        0 => sc.switch_slide_mods = value.modifiers,
+        1 => sc.move_window_mods = value.modifiers,
+        2 => sc.next_slide = move value,
+        3 => sc.prev_slide = move value,
+        4 => sc.previous_slide = move value,
+        5 => sc.focus_next = move value,
+        6 => sc.focus_prev = move value,
+        7 => sc.toggle_layout = move value,
+        8 => sc.toggle_float = move value,
+        9 => sc.refresh_layout = move value,
+        10 => sc.flip_split = move value,
+        11 => sc.resize_grow = move value,
+        12 => sc.resize_shrink = move value,
+        13 => sc.swap_pane = move value,
+        _ => {}
+    }
+}
+
+pub fn copy_shortcuts(sc: ShortcutsConfig) -> ShortcutsConfig {
+    let out = ShortcutsConfig { trackpad_swipe: sc.trackpad_swipe }
+    for i in 0..14 { set_binding(mut out, i, binding(sc, i)) }
+    out
+}
+
+pub fn slide_key(key: str) -> bool {
+    for k in all_slide_keys() {
+        if key == k { return true }
+    }
+    false
+}
+
+// Return the other action, or -1 when the proposed binding is available.
+pub fn conflict_with(sc: ShortcutsConfig, action: u64, candidate: ShortcutBinding) -> i64 {
+    if candidate.modifiers == 0 { return -1 }
+    for i in 0..14 {
+        if i == action { continue }
+        let other = binding(sc, i)
+        if other.modifiers != candidate.modifiers { continue }
+        if other.key == candidate.key || (i < 2 && slide_key(candidate.key)) || (action < 2 && slide_key(other.key)) {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+
+pub fn binding_error(action: u64, candidate: ShortcutBinding) -> str {
+    if candidate.modifiers == 0 { return "Choose at least one modifier." }
+    if action < 2 {
+        if candidate.modifiers == MOD_COMMAND { return "Add a modifier to avoid capturing ⌘Q and ⌘W." }
+        return ""
+    }
+    if key_to_keycode(candidate.key) < 0 { return "Choose a supported key." }
+    if is_reserved_shortcut(candidate) { return "This shortcut is reserved for closing or quitting." }
+    ""
+}
+
+pub fn swap_candidate(mut next: ShortcutsConfig, action: u64, target: u64, candidate: ShortcutBinding) -> bool {
+    if (action < 2) != (target < 2) { return false }
+    let old = binding(next, action)
+    if old.modifiers != 0 && !binding_error(target, old).is_empty() { return false }
+    let trial = copy_shortcuts(next)
+    set_binding(mut trial, action, ShortcutBinding { modifiers: candidate.modifiers, key: candidate.key.clone() })
+    set_binding(mut trial, target, move old)
+    if conflict_with(trial, action, candidate) >= 0 || conflict_with(trial, target, binding(trial, target)) >= 0 {
+        return false
+    }
+    next = move trial
+    true
+}
+
 pub fn shortcut_conflicts(sc: ShortcutsConfig) -> Vec<str> {
     let out: Vec<str> = []
-    let keys = all_slide_keys()
-    let sw_mods = sc.switch_slide_mods & 15
-    let mv_mods = sc.move_window_mods & 15
-    if sw_mods == 0 || mv_mods == 0 {
-        out.push("Slide shortcuts require at least one modifier.")
-    } else if sw_mods == mv_mods {
-        out.push("Switch slide and Move window cannot share ${format_slide_range_shortcut(sw_mods)}.")
-    }
-
-    let names: Vec<str> = [
-        "Next slide",
-        "Previous slide",
-        "Last slide",
-        "Focus next",
-        "Focus previous",
-        "Cycle layout",
-        "Toggle float",
-        "Sync layout",
-        "Flip split",
-        "Grow pane",
-        "Shrink pane",
-        "Swap pane",
-    ]
-    let bindings: Vec<ShortcutBinding> = [
-        ShortcutBinding { modifiers: sc.next_slide.modifiers, key: sc.next_slide.key.clone() },
-        ShortcutBinding { modifiers: sc.prev_slide.modifiers, key: sc.prev_slide.key.clone() },
-        ShortcutBinding { modifiers: sc.previous_slide.modifiers, key: sc.previous_slide.key.clone() },
-        ShortcutBinding { modifiers: sc.focus_next.modifiers, key: sc.focus_next.key.clone() },
-        ShortcutBinding { modifiers: sc.focus_prev.modifiers, key: sc.focus_prev.key.clone() },
-        ShortcutBinding { modifiers: sc.toggle_layout.modifiers, key: sc.toggle_layout.key.clone() },
-        ShortcutBinding { modifiers: sc.toggle_float.modifiers, key: sc.toggle_float.key.clone() },
-        ShortcutBinding { modifiers: sc.refresh_layout.modifiers, key: sc.refresh_layout.key.clone() },
-        ShortcutBinding { modifiers: sc.flip_split.modifiers, key: sc.flip_split.key.clone() },
-        ShortcutBinding { modifiers: sc.resize_grow.modifiers, key: sc.resize_grow.key.clone() },
-        ShortcutBinding { modifiers: sc.resize_shrink.modifiers, key: sc.resize_shrink.key.clone() },
-        ShortcutBinding { modifiers: sc.swap_pane.modifiers, key: sc.swap_pane.key.clone() },
-    ]
-
-    for i in 0..bindings.len() {
-        let b = ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() }
-        if is_reserved_shortcut(b) {
-            out.push("${names[i]} uses a reserved or invalid shortcut (${format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })}).")
-        }
-        for j in (i + 1)..bindings.len() {
-            if bindings[i].modifiers == bindings[j].modifiers && bindings[i].key == bindings[j].key {
-                let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
-                out.push("${names[i]} and ${names[j]} both use $lbl.")
-            }
-        }
-        for k in 0..keys.len() {
-            if bindings[i].key == keys[k] {
-                if (bindings[i].modifiers & 15) == sw_mods {
-                    let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
-                    out.push("${names[i]} conflicts with Switch to Slide ${keys[k]} ($lbl).")
-                } else if (bindings[i].modifiers & 15) == mv_mods {
-                    let lbl = format_shortcut(ShortcutBinding { modifiers: bindings[i].modifiers, key: bindings[i].key.clone() })
-                    out.push("${names[i]} conflicts with Move to Slide ${keys[k]} ($lbl).")
-                }
-            }
+    for i in 0..14 {
+        let value = binding(sc, i)
+        if value.modifiers == 0 { continue }
+        let error = binding_error(i, value)
+        if !error.is_empty() { out.push("${action_name(i)} · $error") }
+        let other = conflict_with(sc, i, value)
+        if other >= 0 && other < i.to_i64() {
+            out.push("${action_name(i)} conflicts with ${action_name(other.to_u64())}.")
         }
     }
     out

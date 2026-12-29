@@ -19,15 +19,22 @@ A **monocle-first**, AeroSpace-inspired virtual workspace window manager for mac
 |---|---|
 | Three-finger swipe left / right | Next / previous workspace, stopping at 1 and 9 (toggleable in Shortcuts) |
 | `Option + ←` / `Option + →` | Previous / next workspace, stopping at 1 and 9 |
-| `Option + 1..9` | Switch to Workspace `1..9` |
-| `Option + Tab` | Switch to last visited workspace |
-| `Option + Shift + 1..9` | Move focused window to Workspace `1..9` |
-| `Option + J` / `Option + K` | Cycle next / previous window in the active workspace |
-| `Option + M` | Cycle workspace layout (`Monocle` -> `Split H` -> `Split V`) |
-| `Option + F` | Toggle Floating on the focused window |
-| `Option + R` | Sync windows & re-apply layout |
+| `Option + 1–9 / A–Z` | Switch to a slide |
+| `Option + Tab` | Switch to the last visited slide |
+| `Option + Shift + 1–9 / A–Z` | Move the focused window to a slide |
+| `Option + ]` / `Option + [` | Focus the next / previous window |
+| `Option + /` | Cycle layout |
+| `Option + ,` | Toggle floating |
+| `Option + .` | Sync layout |
+| `Option + ;` | Flip the split axis |
+| `Option + =` / `Option + -` | Grow / shrink the focused pane |
+| `Option + '` | Swap panes |
 
-All keyboard shortcuts and the three-finger swipe gesture can be customized in the **Shortcuts** tab and are saved to `~/.config/bloodslides/config.json`.
+In **Shortcuts**, click a row or use Tab and Return, then press a new combination. Escape cancels. **Choose manually** opens a key picker. For slide ranges, pick modifiers and Bloodslides adds the destination key.
+
+Valid recordings save immediately to `~/.config/bloodslides/config.json`. Manual changes take effect when you choose **Save**. If another action uses the combination, you can swap compatible shortcuts. A single key cannot replace an entire slide range.
+
+Choose **Disable** to release a shortcut. Hover over an edited row or open it to reset that action. **Restore Defaults** resets all keyboard bindings and the trackpad gesture after confirmation. **Undo** is available briefly after a change.
 
 ### Trackpad setup
 

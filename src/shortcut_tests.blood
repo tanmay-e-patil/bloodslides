@@ -1,0 +1,53 @@
+namespace bloodslides
+
+priv fn shortcut_test_state() -> AppState {
+    AppState {
+        controls_visible: true, is_settings_helper: true,
+        eng: bloodslides.engine.new_engine(false), cfg: bloodslides.config.default_config(),
+        trusted: true, hotkeys_count: 0, active_tab: Tab.Shortcuts, wake_fd: -1,
+        session_dirty: false, status_msg: "", pending_rebalance: false, preview_active: false,
+        local_hour: 12, is_hex_theme: true, launch_at_login: false, trackpad_conflict: 0,
+        show_letter_slides: false, expanded_app_letters: "",
+    }
+}
+
+priv fn shortcut_has_action(s: AppState, expected: Msg) -> bool {
+    let v = ui.View.new<Msg>(512, 880.0, 620.0)
+    draw_app(s, mut v)
+    for msg in v.msgs {
+        if msg == expected { return true }
+    }
+    false
+}
+
+test "shortcut pane exposes recording manual selection and confirmation" {
+    let s = shortcut_test_state()
+    assert shortcut_has_action(s, Msg.EditShortcut { action: 2, record: true })
+    assert !shortcut_has_action(s, Msg.ResetShortcuts)
+    s.editor.confirm_reset = true
+    assert shortcut_has_action(s, Msg.ResetShortcuts)
+    s.editor = ShortcutEditor { action: 2, recording: true }
+    assert shortcut_has_action(s, Msg.EditShortcut { action: 2, record: false })
+    assert shortcut_has_action(s, Msg.DisableShortcut)
+    s.editor.recording = false
+    assert shortcut_has_action(s, Msg.SetShortcutKey { key_idx: 41 })
+    s.editor.action = 0
+    assert !shortcut_has_action(s, Msg.SetShortcutKey { key_idx: 0 })
+    assert shortcut_has_action(s, Msg.ToggleShortcutMod { bit: 8 })
+}
+
+test "shortcut pane offers reset swap and temporary undo" {
+    let s = shortcut_test_state()
+    s.is_hex_theme = false
+    s.cfg.shortcuts.next_slide.modifiers = 1
+    s.editor = ShortcutEditor { action: 2, swap: 5, error: "Already assigned to Focus next window." }
+    assert shortcut_has_action(s, Msg.ResetShortcut { action: 2 })
+    assert shortcut_has_action(s, Msg.SwapShortcut)
+    s.editor = ShortcutEditor {}
+    s.undo_action = 2
+    s.undo_ticks = 1
+    assert shortcut_has_action(s, Msg.UndoShortcut)
+    assert shortcut_has_action(s, Msg.ResetShortcut { action: 2 })
+    s.undo_ticks = 0
+    assert !shortcut_has_action(s, Msg.UndoShortcut)
+}
