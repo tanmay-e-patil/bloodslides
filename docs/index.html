@@ -290,7 +290,7 @@
 
     .chapters:not([hidden]) {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
       margin-top: 12px;
     }
@@ -316,8 +316,8 @@
     .chapters [aria-current] time { color: #ff6878; }
     .chapters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
-    @media (max-width: 580px) {
-      .chapters time { width: 100%; }
+    @media (max-width: 680px) {
+      .chapters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
     }
 
     /* Native disclosures keep the controls usable without JavaScript. */
@@ -910,15 +910,16 @@
       </section>
 
       <video class="demo-video" controls playsinline preload="metadata"
-             width="1600" height="900" poster="bloodslides-demo.jpg?v=3"
-             aria-label="Move Preview from the editor to Notes on slide 2, then switch between full-size and split layouts.">
-        <source src="bloodslides-demo.mp4?v=3" type="video/mp4">
-        <a href="bloodslides-demo.mp4?v=3">Watch the slide demo with sound</a>
+             width="1600" height="900" poster="bloodslides-demo.jpg?v=4"
+             aria-label="Move Preview to slide A, change the layout and see the Clean and Blood themes switch on schedule.">
+        <source src="bloodslides-demo.mp4?v=4" type="video/mp4">
+        <a href="bloodslides-demo.mp4?v=4">Watch the slide demo with sound</a>
       </video>
       <div class="chapters" role="group" aria-label="Play demo from chapter" hidden>
         <button type="button" data-start="0"><time datetime="PT0S">0:00</time>Switch slides</button>
         <button type="button" data-start="6.9"><time datetime="PT6.9S">0:07</time>Move a window</button>
         <button type="button" data-start="11.9"><time datetime="PT11.9S">0:12</time>Change layout</button>
+        <button type="button" data-start="16.1"><time datetime="PT16.1S">0:16</time>Auto themes</button>
       </div>
 
       <div class="accordion">
@@ -1035,7 +1036,7 @@
 
         <details class="footnotes">
           <summary>Configuration and build details</summary>
-          <p>Assign apps to slides, set floating rules, adjust margins and gaps, or use full-bleed mode. You can also schedule the Blood and Hex themes. bloodslides saves these settings in <code class="inline">~/.config/bloodslides/config.json</code>.</p>
+          <p>Assign apps to slides, set floating rules, adjust margins and gaps, or use full-bleed mode. You can also schedule the Blood and Clean themes. bloodslides saves these settings in <code class="inline">~/.config/bloodslides/config.json</code>.</p>
           <p>Inspired by AeroSpace, bloodslides uses a split layout by default. It tracks window events, uses Metal for its controls and ScreenCaptureKit for transitions, and reads trackpad gestures through MultitouchSupport.</p>
           <div class="metrics-strip">
             <div class="metric-cell">
