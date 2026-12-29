@@ -4,9 +4,6 @@
 
 export const release = {
   version: "0.1.0",
-  repo: "tanmay-e-patil/bloodslides",
-  assetName: "bloodslides-macos-arm64.dmg",
-  downloadDmg: "https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg",
 }
 
 // Measured from the arm64 release build of bloodslides for macOS 15+ (decimal MB).
@@ -45,32 +42,6 @@ export function bindMetrics(root = document, { warnDrift = true } = {}) {
   }
   if (warnDrift && drift.length && (location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     console.warn("bloodslides metric drift:\n" + drift.join("\n"))
-  }
-}
-
-// Keep the measured build separate from the latest published installer.
-export async function syncLatestRelease(root = document) {
-  if (typeof fetch !== "function") return
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : 0
-  try {
-    const res = await fetch(`https://api.github.com/repos/${release.repo}/releases/latest`, {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: ctrl?.signal,
-    })
-    if (!res.ok) return
-    const data = await res.json()
-    const dmg = data.assets?.find(asset => asset.name === release.assetName)
-    if (!dmg || !Number.isFinite(dmg.size) || dmg.size <= 0) return
-    const link = root.querySelector("[data-download]")
-    link.href = release.downloadDmg
-    link.querySelector(".size").textContent = formatMetric({ ...metrics.dmgShort, value: dmg.size / 1_000_000 })
-    root.querySelector("[data-source]").hidden = true
-    link.hidden = false
-  } catch {
-    // Keep baked-in static metrics.
-  } finally {
-    if (timer) clearTimeout(timer)
   }
 }
 

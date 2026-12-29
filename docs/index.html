@@ -149,7 +149,6 @@
       transition: opacity 120ms ease;
     }
 
-    .btn[hidden] { display: none; }
     .btn:hover { opacity: 0.9; }
     .btn:active { opacity: 0.82; }
 
@@ -863,8 +862,7 @@
           Switch slides with a keyboard shortcut or a three-finger swipe.
         </p>
         <div class="actions">
-          <a class="btn" href="#build-cmd" data-source>Build from source</a>
-          <a class="btn" data-download hidden>
+          <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 2.5v7.8m0 0L4.8 7.1M8 10.3l3.2-3.2M3 13h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -875,6 +873,7 @@
         </div>
         <nav class="alt-downloads" aria-label="Additional links">
           <a href="https://github.com/tanmay-e-patil/bloodslides/releases">All releases</a>
+          <a href="#build-cmd" data-source>Build from source</a>
         </nav>
       </section>
 
@@ -1062,10 +1061,9 @@
   </div>
 
   <script type="module">
-    import { bindCopyButtons, bindMetrics, syncLatestRelease } from "./metrics.js"
+    import { bindCopyButtons, bindMetrics } from "./metrics.js"
     import { initStage } from "./stage.js"
     bindMetrics()
-    syncLatestRelease()
     document.querySelector("[data-source]").addEventListener("click", () => {
       document.getElementById("build").open = true
     })
