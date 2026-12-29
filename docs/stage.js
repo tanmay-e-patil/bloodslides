@@ -27,7 +27,7 @@ const WINDOWS_META = [
   {
     id: 2,
     ws: 1,
-    app: "Zed",
+    app: "TextEdit",
     title: "src/engine.blood · bloodslides",
     tag: "editor",
     lines: [

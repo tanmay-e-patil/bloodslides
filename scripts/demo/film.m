@@ -31,12 +31,14 @@ static double rnd(unsigned *seed) {
 }
 static void poster(void) {
     unsigned seed = 241;
+    // Extend the landscape on both sides of the original cover.
+    CGContextTranslateCTM(c, 190, 0);
     gradient(
-        R(0, 0, 600, 740),
+        R(-190, 0, 980, 740),
         @[ rgb(0x140f2e), rgb(0xff6d50), rgb(0xffbf7d), rgb(0xec5364), rgb(0x693472), rgb(0x1b1741) ],
         90);
-    for (int i = 0; i < 200; i++) {
-        double x = rnd(&seed) * 600, y = rnd(&seed) * 260 + 480, w = 1.6 * rnd(&seed) + .4;
+    for (int i = 0; i < 330; i++) {
+        double x = rnd(&seed) * 980 - 190, y = rnd(&seed) * 260 + 480, w = 1.6 * rnd(&seed) + .4;
         [[NSColor colorWithWhite:1 alpha:rnd(&seed) * .7] setFill];
         NSRectFill(R(x, y, w, w));
     }
@@ -45,25 +47,25 @@ static void poster(void) {
     int cols[] = {0xe76854, 0xbf4554, 0x8b3553, 0x59254a, 0x342044, 0x201833};
     for (int k = 0; k < 6; k++) {
         NSBezierPath *p = [NSBezierPath bezierPath];
-        [p moveToPoint:NSMakePoint(0, 193)];
-        for (int i = 0; i <= 600; i++) {
+        [p moveToPoint:NSMakePoint(-190, 193)];
+        for (int i = -190; i <= 790; i++) {
             double h = 371 - k * 34 + 34 * cos(i * .012 + k * 1.5) + 14 * sin(i * .029 + 2 * k) +
                        5 * sin(i * .082 + k) + 3 * cos(i * .127 + k) + 2 * rnd(&seed);
             [p lineToPoint:NSMakePoint(i, fmax(195, h))];
         }
-        [p lineToPoint:NSMakePoint(600, 193)];
+        [p lineToPoint:NSMakePoint(790, 193)];
         [rgb(cols[k]) setFill];
         [p fill];
     }
-    gradient(R(0, 0, 600, 194), @[ rgb(0x1d183a), rgb(0x863859), rgb(0xff9260) ], 90);
+    gradient(R(-190, 0, 980, 194), @[ rgb(0x1d183a), rgb(0x863859), rgb(0xff9260) ], 90);
     for (int i = 0; i < 400; i++) {
         double y = rnd(&seed) * 193, x = 382 + (rnd(&seed) - .5) * (245 - y * .74);
         [[rgb(0xffda94) colorWithAlphaComponent:rnd(&seed) * .72] setFill];
         NSRectFill(R(x, y, rnd(&seed) * 38 + 3, 1.5));
     }
     [rgb(0x100e24) setFill];
-    for (int i = 0; i < 140; i++) {
-        double x = rnd(&seed) * 600, h = 20 + pow(fabs(x - 330) / 330, 3) * (100 + 160 * rnd(&seed));
+    for (int i = 0; i < 235; i++) {
+        double x = rnd(&seed) * 980 - 190, h = 20 + pow(fabs(x - 330) / 510, 3) * (100 + 160 * rnd(&seed));
         NSRectFill(R(x - 7, 0, 14, h * .45));
         for (int j = 0; j < 6; j++) {
             double y = h * (1 - .12 * j), w = h * (.04 + j * .011);
@@ -100,7 +102,7 @@ static void win(enum Window type, NSRect r, double magnify) {
         [rgb(colors[j]) setFill];
         [[NSBezierPath bezierPathWithOvalInRect:R(14 + j * 19, h - 25, 12, 12)] fill];
     }
-    txt(@[ @"index.html   ·   Zed", @"Dusk.png   ·   Preview", @"Notes" ][type], -w / 2, h - 27, 14,
+    txt(@[ @"index.html", @"Dusk.png", @"Notes" ][type], -w / 2, h - 27, 14,
         type == NOTE ? 0x403833 : 0xe1e0e9, 1);
     if (type == EDITOR) {
         box(R(0, 0, 49, h - 38), 0x1d1f2a, 0);
@@ -121,8 +123,8 @@ static void win(enum Window type, NSRect r, double magnify) {
         txt(@"main     HTML     UTF-8", 14, 5, 12, 0xbdbed2, 2);
     } else if (type == COVER) {
         CGContextClipToRect(c, R(0, 0, w, h - 38));
-        double height = (h - 38) * (1 + 1.58 * magnify);
-        double width = height * 600 / 740;
+        double height = MAX(h - 38, w * 740 / 980) * (1 + .18 * magnify);
+        double width = height * 980 / 740;
         CGContextDrawImage(c, R((w - width) / 2, (h - 38 - height) * .5, width, height), artwork);
     } else {
         txt(@"Winter walks", 44, h - 154, 35, 0x342f31, 1);
@@ -176,11 +178,11 @@ static void caption(int shot, double dt) {
     CGContextSaveGState(c);
     CGContextSetAlpha(c, a);
     CGContextBeginTransparencyLayer(c, NULL);
-    double x = 952, press = ease((dt + .12) / .12) * (1 - ease((dt - .19) / .22));
+    double x = 972, press = ease((dt + .12) / .12) * (1 - ease((dt - .19) / .22));
     for (NSString *key in [keys[shot] reverseObjectEnumerator]) {
         double w = key.length == 1 ? 51 : 80;
         x -= w;
-        NSRect r = R(x, 61 - 3 * press, w, 45);
+        NSRect r = R(x, 48 - 3 * press, w, 45);
         box(NSOffsetRect(r, 0, -4), 0x37363e, 9);
         NSBezierPath *p = box(r, 0x23232c, 9);
         [[rgb(0x505059) blendedColorWithFraction:press ofColor:rgb(0xff425e)] setStroke];
@@ -190,9 +192,45 @@ static void caption(int shot, double dt) {
         txt(key, -(x + w / 2), r.origin.y + 7, 24, 0xffffff, 1);
         x -= 9;
     }
-    txt(labels[shot], 46, 66 - 5 * (1 - a), 27, 0xf6f6fa, 1);
+    txt(labels[shot], 28, 53 - 5 * (1 - a), 27, 0xf6f6fa, 1);
     CGContextEndTransparencyLayer(c);
     CGContextRestoreGState(c);
+}
+static void menuBar(enum Window focus, int ws) {
+    const CGFloat mid = 441;
+    box(R(0, 427, 1000, 28), 0x191725, 0);
+    CGFloat x = 17;
+    for (NSString *item in @[ @"", @[ @"TextEdit", @"Preview", @"Notes" ][focus],
+                              @"File", @"Edit", @"View", @"Window", @"Help" ]) {
+        BOOL apple = x == 17;
+        NSFont *font = [NSFont systemFontOfSize:apple ? 16 : 13
+                                        weight:x < 50 ? NSFontWeightSemibold : NSFontWeightMedium];
+        NSDictionary *attrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:rgb(0xf9f8fb)};
+        NSSize size = [item sizeWithAttributes:attrs];
+        [item drawAtPoint:NSMakePoint(x, mid - size.height / 2) withAttributes:attrs];
+        x += ceil(size.width) + 18;
+    }
+
+    CGFloat right = 984;
+    NSDictionary *clock = @{NSFontAttributeName:[NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
+                            NSForegroundColorAttributeName:NSColor.whiteColor};
+    NSString *time = @"Mon 4:32 PM";
+    NSSize size = [time sizeWithAttributes:clock];
+    [time drawAtPoint:NSMakePoint(right - size.width, mid - size.height / 2) withAttributes:clock];
+    right -= size.width + 15;
+    for (NSString *name in @[ @"switch.2", @"wifi", @"battery.100percent" ]) {
+        NSImage *icon = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+        CGFloat width = 14 * icon.size.width / MAX(1, icon.size.height);
+        NSRect rect = R(right - width, mid - 7, width, 14);
+        CGContextBeginTransparencyLayer(c, NULL);
+        [icon drawInRect:rect];
+        [NSColor.whiteColor setFill];
+        NSRectFillUsingOperation(rect, NSCompositingOperationSourceIn);
+        CGContextEndTransparencyLayer(c);
+        right -= width + 15;
+    }
+    [bs_menubar_icon(NO) drawInRect:R(right - 30, mid - 9, 18, 18)];
+    txt(@(ws).stringValue, right - 9, mid - 8, 13, 0xffffff, 1);
 }
 static void draw(double t, bool still) {
     int action = MIN(6, (int)(t / 2.5)), ws = (int[]){1, 2, 1, 1, 2, 2, 2}[action];
@@ -203,39 +241,42 @@ static void draw(double t, bool still) {
     CGContextSaveGState(c);
     // Push in on the first switch and pull back to reveal the new desktop.
     double zoom = ease((t - 1.73) / .78) * (1 - ease((t - 3.04) / .82));
-    NSRect frame = R(34, 122, 932, 424);
+    NSRect frame = R(14, 108, 972, 442.26);
     NSBezierPath *mask = box(frame, 0x171524, 14);
     [mask addClip];
-    CGContextTranslateCTM(c, 34, 122);
-    CGContextScaleCTM(c, .932, .932);
-    CGContextTranslateCTM(c, 500, 455);
+    CGContextTranslateCTM(c, frame.origin.x, frame.origin.y);
+    CGContextScaleCTM(c, frame.size.width / 1000, frame.size.width / 1000);
+    CGContextTranslateCTM(c, 500, 322);
     CGContextScaleCTM(c, 1 + 1.24 * zoom, 1 + 1.24 * zoom);
-    CGContextTranslateCTM(c, -500, -455);
+    CGContextTranslateCTM(c, -500, -322);
     gradient(R(0, 0, 1000, 455), @[ rgb(0xfc8459), rgb(0xb9355a), rgb(0x482458), rgb(0x201933) ], 25);
-    box(R(0, 425, 1000, 31), 0x191725, 0);
-    txt(@"", 18, 431, 17, 0xffffff, 1);
-    txt(@[ @"Zed", @"Preview", @"Notes" ][focus], 51, 432, 14, 0xffffff, 1);
-    txt(@"File     Edit     View     Window     Help", 137, 432, 14, 0xffffff, 0);
-    [bs_menubar_icon(NO) drawInRect:R(805, 431, 18, 18)];
-    txt(@(ws).stringValue, 827, 432, 14, 0xffffff, 1);
-    txt(@"Mon  4:32 PM", 873, 432, 14, 0xffffff, 0);
+    const CGFloat gap = 5;
+    NSRect full = NSInsetRect(R(0, 0, 1000, 427), gap, gap);
+    NSRect left = full;
+    left.size.width = (full.size.width - gap) / 2;
+    CGFloat travel = left.size.width + gap;
     double f = ease(dt / BS_ANIM_DURATION);
-    if (action == 1)
-        win(NOTE, R(12, 12, 976, 401), 0);
-    else if (action == 3)
-        win(EDITOR, R(12, 12, 483 + 493 * f, 401), 0);
-    else {
+    if (action == 1) {
+        win(NOTE, full, 0);
+    } else if (action == 3) {
+        left.size.width += travel * f;
+        win(EDITOR, left, 0);
+    } else {
         double expand = mono ? f : action == 6 ? 1 - f : 0;
         if (expand < 1)
-            win(ws == 1 ? EDITOR : NOTE, R(12, 12, 483, 401), 0);
-        win(COVER, R(505 - 493 * expand, 12, 483 + 493 * expand, 401),
-            ease((t - 12.75) / .65) * (1 - ease((t - 14.22) / .65)));
+            win(ws == 1 ? EDITOR : NOTE, left, 0);
+        NSRect cover = full;
+        CGFloat offset = travel * (1 - expand);
+        cover.origin.x += offset;
+        cover.size.width -= offset;
+        win(COVER, cover, ease((t - 12.75) / .65) * (1 - ease((t - 14.22) / .65)));
     }
+    menuBar(focus, ws);
     if (action <= 4) {
         double intro = action == 0 ? 1 - ease((t - .85) / .6) : 0;
         double alpha = 1 - ease((dt - .9 - .48 * (action == 0)) / .22);
         if (alpha > 0)
-            tray(ws, dt, 1 + 1.25 * intro, 500, 309 - 140 * intro, alpha);
+            tray(ws, dt, 1 + 1.25 * intro, 500, 309 - 140 * intro - 71 * zoom, alpha);
     }
     CGContextRestoreGState(c);
     [[NSColor colorWithWhite:1 alpha:.2] setStroke];
@@ -248,7 +289,7 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        c = CGBitmapContextCreate(NULL, 1200, 1480, 8, 4800, colors,
+        c = CGBitmapContextCreate(NULL, 1960, 1480, 8, 7840, colors,
                                   (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:NO];
         CGContextScaleCTM(c, 2, 2);

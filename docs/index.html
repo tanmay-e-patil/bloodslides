@@ -910,10 +910,10 @@
       </section>
 
       <video class="demo-video" controls playsinline preload="metadata"
-             width="1600" height="900" poster="bloodslides-demo.jpg?v=2"
+             width="1600" height="900" poster="bloodslides-demo.jpg?v=3"
              aria-label="Move Preview from the editor to Notes on slide 2, then switch between full-size and split layouts.">
-        <source src="bloodslides-demo.mp4?v=2" type="video/mp4">
-        <a href="bloodslides-demo.mp4?v=2">Watch the slide demo with sound</a>
+        <source src="bloodslides-demo.mp4?v=3" type="video/mp4">
+        <a href="bloodslides-demo.mp4?v=3">Watch the slide demo with sound</a>
       </video>
       <div class="chapters" role="group" aria-label="Play demo from chapter" hidden>
         <button type="button" data-start="0"><time datetime="PT0S">0:00</time>Switch slides</button>
@@ -1099,7 +1099,7 @@
 
   <script type="module">
     import { bindCopyButtons, bindMetrics } from "./metrics.js"
-    import { initStage } from "./stage.js"
+    import { initStage } from "./stage.js?v=3"
     bindMetrics()
     document.querySelector("[data-source]").addEventListener("click", () => {
       document.getElementById("build").open = true
