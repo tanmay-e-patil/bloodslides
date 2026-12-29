@@ -60,7 +60,6 @@ if [ "$LOCAL_ONLY" = 1 ]; then
 fi
 sh scripts/test_release_site.sh
 if [ -f "$notes" ]; then
-    printf '\n<p>DMG SHA-256 <code>%s</code></p>\n' "$(shasum -a 256 "dist/$asset" | cut -d' ' -f1)" >> "$notes"
     set -- --notes-file "$notes" "$@"
 else
     set -- --generate-notes "$@"
