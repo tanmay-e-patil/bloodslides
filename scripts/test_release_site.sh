@@ -26,6 +26,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 const html = readFileSync(process.argv[2], "utf8")
 const s = JSON.parse(readFileSync("dist/build-stats.json"))
+assert.equal(html.includes("data-signing"), !s.notarized)
 assert.equal(html.split('data-n="version">' + s.version + '<').length, 4)
 assert(html.includes('/download/v' + s.version + '/bloodslides-macos-arm64.dmg"'))
 assert(html.includes('/tag/v' + s.version + '"'))

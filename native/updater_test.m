@@ -13,6 +13,7 @@
 
 int main(void) {
     @autoreleasepool {
+        assert([[NSBundle.mainBundle objectForInfoDictionaryKey:@"SUVerifyUpdateBeforeExtraction"] boolValue]);
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         [NSApp finishLaunching];

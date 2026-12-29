@@ -6,12 +6,22 @@ tag="v$VERSION"
 repo=tanmay-e-patil/bloodslides
 asset=bloodslides-macos-arm64.dmg
 LOCAL_ONLY=0
+if [ "${1:-}" = --unnotarized ]; then
+    SIGN_ID=-
+    shift
+    case "${1:-}" in --draft|'') ;; *) exit 1 ;; esac
+else
+    SIGN_ID=
+fi
+[ "$#" -le 1 ] || exit 1
 case "${1:-}" in
     --local) LOCAL_ONLY=1; SIGN_ID=- ;;
     --draft|'')
-        SIGN_ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
-        : "${SIGN_ID:?Developer ID Application certificate required. Use --local to test.}"
-        : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to your notarytool Keychain profile}"
+        if [ "$SIGN_ID" != "-" ]; then
+            SIGN_ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
+            : "${SIGN_ID:?Developer ID Application certificate required. Use --local to test.}"
+            : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to your notarytool Keychain profile}"
+        fi
         gh auth status
         latest=$(gh release view --repo "$repo" --json tagName --jq .tagName)
         node -e 'const parse = v => v.replace(/^v/, "").split(".").map(Number);
@@ -19,7 +29,7 @@ case "${1:-}" in
           const i = a.findIndex((n,i) => n !== b[i]);
           if (i < 0 || !(a[i] > b[i])) throw Error("Version must exceed latest release")' "$VERSION" "$latest"
         ;;
-    *) echo "Usage: VERSION=x.y.z sh scripts/release.sh [--local|--draft]" >&2; exit 1 ;;
+    *) echo "Usage: VERSION=x.y.z sh scripts/release.sh [--local|[--unnotarized] [--draft]]" >&2; exit 1 ;;
 esac
 sdk=$(sh scripts/sparkle.sh)
 account=com.bloodslides.app
@@ -30,8 +40,12 @@ sh scripts/build_dmg.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "dist/$asset" "$tmp/"
+notes="$tmp/${asset%.dmg}.html"
+if [ "$SIGN_ID" = "-" ]; then
+    cat releases/unnotarized.html > "$notes"
+fi
 if [ -f "releases/$VERSION.html" ]; then
-    cp "releases/$VERSION.html" "$tmp/${asset%.dmg}.html"
+    cat "releases/$VERSION.html" >> "$notes"
 fi
 "$sdk/bin/generate_appcast" --account "$account" --maximum-deltas 0 --embed-release-notes \
     --download-url-prefix "https://github.com/$repo/releases/download/$tag/" \
@@ -44,8 +58,10 @@ if [ "$LOCAL_ONLY" = 1 ]; then
     echo "Local only. Verified dist/$asset and dist/appcast.xml"
     exit 0
 fi
-if [ -f "releases/$VERSION.html" ]; then
-    set -- --notes-file "releases/$VERSION.html" "$@"
+sh scripts/test_release_site.sh
+if [ -f "$notes" ]; then
+    printf '\n<p>DMG SHA-256 <code>%s</code></p>\n' "$(shasum -a 256 "dist/$asset" | cut -d' ' -f1)" >> "$notes"
+    set -- --notes-file "$notes" "$@"
 else
     set -- --generate-notes "$@"
 fi

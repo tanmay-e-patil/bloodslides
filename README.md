@@ -101,6 +101,16 @@ test app with scheduled checks off and exercises simulated restart callbacks.
 It does not replace a running installation. The third command renders a temporary
 website from those artifacts, checks repeat runs and rejects mismatched assets.
 
+### Unnotarized releases
+
+Before Developer ID enrollment, use `VERSION=0.2.0 sh scripts/release.sh --unnotarized --draft`
+to prepare an ad-hoc build. Review the draft and verify the assets before
+publishing it. Without `--draft` this publishes immediately. Sparkle still
+requires signed feeds and verifies downloads before extraction. Apple has
+not checked this build for malware. See [Apple’s guidance](https://support.apple.com/en-us/102445)
+for Gatekeeper alerts. Use the manual DMG if updates fail. Switching signing
+identities can require granting permissions again.
+
 ### Production
 
 Install a Developer ID Application certificate and configure a notarytool

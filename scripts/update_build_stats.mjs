@@ -5,8 +5,9 @@ import assert from "node:assert/strict"
 
 const [dir, path = "docs/index.html"] = process.argv.slice(2)
 const read = name => readFileSync(join(dir, name))
-const { version, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256 } =
+const { version, notarized, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256 } =
   JSON.parse(read("build-stats.json"))
+assert.equal(typeof notarized, "boolean")
 assert.match(version, /^\d+\.\d+\.\d+$/)
 for (const n of [bundleBytes, binaryBytes, libs, dmgBytes]) {
   assert(Number.isSafeInteger(n) && n > 0, "Invalid release measurement")
@@ -39,6 +40,12 @@ function replace(pattern, value) {
 
 // Keep the installer and notes pinned to the same version as the chart.
 replace(/(<a class="btn" href=")[^"]+"/, download + '"')
+html = html.replace(/\n        <p class="meta" data-signing>.*?<\/p>/, "")
+if (!notarized) {
+  replace(/(<nav class="alt-downloads"[^>]*>[\s\S]*?<\/nav>)/,
+    '\n        <p class="meta" data-signing>Apple has not notarized this build. <a href="' +
+    root + '/tag/' + tag + '">Read the installation instructions</a> before opening it.</p>')
+}
 if (!html.includes('data-release-notes')) {
   replace(/(<nav class="alt-downloads"[^>]*>)/, '\n          <a data-release-notes href="">Release notes</a>')
 }

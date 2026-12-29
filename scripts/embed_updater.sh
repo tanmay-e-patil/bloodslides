@@ -14,6 +14,7 @@ clang -arch arm64 -mmacosx-version-min=15.0 -Oz -fobjc-arc -dynamiclib \
 plutil -insert SUPublicEDKey -string 'qmyY7Z7ymHzpHve/jjOh0F9VbtMgjCy1Z/NkhM9yrtY=' "$plist"
 plutil -insert SUFeedURL -string 'https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/appcast.xml' "$plist"
 plutil -insert SURequireSignedFeed -bool YES "$plist"
+plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
 plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
 plutil -insert SUAutomaticallyUpdate -bool YES "$plist"
 plutil -insert SUScheduledCheckInterval -integer 3600 "$plist"
