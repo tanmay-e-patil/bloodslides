@@ -2,23 +2,39 @@
 
 # bloodslides
 
-A **monocle-first**, AeroSpace-inspired virtual workspace window manager for macOS, written in the [Blood](https://blood-lang.org) programming language with a native GPU-accelerated GUI styled in the Hex design language.
+[![Latest release](https://img.shields.io/github/v/release/tanmay-e-patil/bloodslides)](https://github.com/tanmay-e-patil/bloodslides/releases/latest)
 
-## Features
+Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later. Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
 
-- **Monocle-first workspaces (`1..9`)**: Active windows automatically maximize to fill your screen without macOS native fullscreen Spaces animations.
-- **AeroSpace-style instant switching**: Inactive workspace windows are parked at the screen corner and restored instantaneously on workspace switch.
-- **Flexible layouts per workspace**: Toggle any workspace between **Monocle**, **Split H**, and **Split V**, or mark individual windows as **Floating**.
-- **App-to-workspace rules**: Automatically route apps (e.g. `Safari`, `Ghostty`, `Slack`) to designated workspaces and floating states, saved to `~/.config/bloodslides/config.json`.
-- **Menu bar & Dock padding / Full-bleed**: Respect macOS `visibleFrame` or expand edge-to-edge with configurable outer padding and inner split gaps.
-- **Native Blood GUI (`pkg/ui`)**: Two-pane Hex-style dark desktop control center with squircle cards, hairline borders, tabular monospace keycaps, and spring-animated controls.
+**[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg)** · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the demo](docs/bloodslides-demo.mp4)
 
-## Global Shortcuts
+[![Bloodslides workspace switching demo](docs/bloodslides-demo.jpg)](docs/bloodslides-demo.mp4)
+
+## Get started
+
+1. Open the downloaded DMG and drag **bloodslides** into **Applications**.
+2. Launch it from Applications. Choose **Grant Access** and enable Bloodslides in **System Settings → Privacy & Security → Accessibility** so it can move and resize windows.
+3. Focus a window and press **Option + Shift + 2** to send it to slide 2. Press **Option + 2** to switch there, then **Option + Tab** to go back.
+
+**First launch** — Apple has not notarized version 0.2.0. If macOS cannot verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
+
+## Manage your windows
+
+Choose **Open bloodslides** from the menu bar to change settings. Closing the settings window keeps Bloodslides running.
+
+- **Layouts** — Give the focused window the full workspace in Monocle, split the slide horizontally or vertically, or let individual windows float.
+- **App rules** — Send an app to a particular slide whenever it opens or make its windows float by default.
+- **Appearance** — Adjust gaps and margins, use the full screen, or schedule the Blood and Clean themes.
+- **Pause** — Choose **Disable bloodslides** to restore parked windows and pause shortcuts and gestures. Choose **Enable bloodslides** to resume. **Quit bloodslides** restores windows and exits.
+
+**Screen Recording is optional.** Enable **Snapshot Animations** in the menu bar to use window snapshots during transitions. Without permission, windows move directly.
+
+## Default shortcuts
 
 | Shortcut | Action |
 |---|---|
-| Three-finger swipe left / right | Next / previous workspace, stopping at 1 and 9 (toggleable in Shortcuts) |
-| `Option + ←` / `Option + →` | Previous / next workspace, stopping at 1 and 9 |
+| Three-finger swipe left / right | Switch slides |
+| `Option + ←` / `Option + →` | Go to the previous or next slide with windows |
 | `Option + 1–9 / A–Z` | Switch to a slide |
 | `Option + Tab` | Switch to the last visited slide |
 | `Option + Shift + 1–9 / A–Z` | Move the focused window to a slide |
@@ -30,121 +46,32 @@ A **monocle-first**, AeroSpace-inspired virtual workspace window manager for mac
 | `Option + =` / `Option + -` | Grow / shrink the focused pane |
 | `Option + '` | Swap panes |
 
-In **Shortcuts**, click a row or use Tab and Return, then press a new combination. Escape cancels. **Choose manually** opens a key picker. For slide ranges, pick modifiers and Bloodslides adds the destination key.
+In **Shortcuts**, select an action and press a new combination to save it immediately. Press Escape to cancel. Use **Choose manually** and **Save** to pick keys from a list, or **Disable** to free a shortcut. Settings are saved in `~/.config/bloodslides/config.json`.
 
-Valid recordings save immediately to `~/.config/bloodslides/config.json`. Manual changes take effect when you choose **Save**. If another action uses the combination, you can swap compatible shortcuts. A single key cannot replace an entire slide range.
+### Trackpad
 
-Choose **Disable** to release a shortcut. Hover over an edited row or open it to reset that action. **Restore Defaults** resets all keyboard bindings and the trackpad gesture after confirmation. **Undo** is available briefly after a change.
+To avoid switching macOS Spaces at the same time, open **System Settings → Trackpad → More Gestures** and set **Swipe between full-screen applications** to four fingers or turn it off.
 
-### Trackpad setup
+Connect external trackpads before launching Bloodslides. Gestures depend on the private macOS MultitouchSupport framework. Keyboard shortcuts still work if it’s unavailable. You can turn off swipes in **Shortcuts**.
 
-In **System Settings → Trackpad → More Gestures**, set **Swipe between full-screen applications** to four fingers or turn it off so a three-finger swipe won’t also switch macOS Spaces. Avoid assigning three fingers to page navigation or dragging.
+## Updates
 
-Bloodslides listens globally using the private macOS MultitouchSupport framework. Connect external trackpads before launching. If the framework is unavailable, keyboard shortcuts still work.
+If you’re using 0.1.0, quit Bloodslides and replace it with the [latest download](https://github.com/tanmay-e-patil/bloodslides/releases/latest). Starting with 0.2.0, release builds check hourly and download updates in the background. Choose **Restart to Update** when ready or let the update install when you quit.
 
-## Build & Run
+Use **Check for Updates…** to check manually. Turn off **Automatically Check for Updates** in the menu bar to stop scheduled checks.
 
-Requires macOS 15+ (Apple Silicon) and the Blood toolchain (`~/.blood/bin/blood`):
+## Build from source
+
+Install the [Blood toolchain](https://blood-lang.org) and Xcode Command Line Tools, then run the following from the repository root.
 
 ```sh
-blood test
 blood check && blood lint
-blood build bloodslides.main -o ./bloodslides
-./bloodslides
+blood test
+sh scripts/build_app.sh && open bloodslides.app
 ```
 
-To build and launch the menu bar app, run `sh scripts/build_app.sh && open bloodslides.app`.
+Local development builds omit the automatic updater.
 
-With Accessibility access, Bloodslides starts in the menu bar without a Dock icon. Choose **Open bloodslides** from its menu to show the controls. Closing the window keeps workspace management, shortcuts, and gestures running. Choose **Disable bloodslides** to restore parked windows and pause window management, shortcuts, and gestures. The menu bar shows **Off** until you choose **Enable bloodslides** or relaunch the app. Choose **Quit bloodslides** to restore parked windows and exit.
+## License
 
-On first launch, click **Grant Access** in the top banner to enable macOS Accessibility permission (`System Settings -> Privacy & Security -> Accessibility`).
-
-Screen Recording is optional. Choose **Snapshot Animations** in the menu bar
-to request it for animated window transitions. Without access, Bloodslides
-moves windows directly. Rehearsing a DMG release uses a temporary build
-directory and leaves the local development app and its signature intact.
-
-## App updates
-
-Release DMGs include Sparkle 2.11.1. Install the app in Applications, then use
-**Check for Updates…** in the menu bar or Settings sidebar. Hourly checks and
-automatic downloads are enabled by default. Toggle **Automatically Check for
-Updates** in the menu bar to opt out of scheduled checks. A staged update can
-install on quit or via **Restart to Update**. A read-only installation links
-to GitHub Releases. The first updater-enabled version requires a manual install.
-
-The menu bar daemon owns Sparkle. Settings reads the status and sends commands
-over the existing daemon socket. Before a requested relaunch the daemon saves
-the workspace session. AppKit termination also stops observers and restores
-parked windows. Regular development builds and the standalone executable omit
-Sparkle. The release script embeds it only in the DMG staging directory because
-Blood rejects framework symlinks inside a source package.
-
-### Local release rehearsal
-
-Run on Apple Silicon with the release signing key in the login Keychain under
-the Sparkle account `com.bloodslides.app`. The pinned SDK downloads to
-`~/Library/Caches/bloodslides` and is checked against its SHA-256 digest.
-Keep a secure backup of the original Sparkle private key outside this repo.
-A new key cannot sign updates for installed builds that trust the existing key.
-
-```sh
-VERSION=0.2.0 sh scripts/release.sh --local
-sh scripts/test_updater.sh
-sh scripts/test_release_site.sh
-```
-
-The first command builds an ad-hoc DMG and signs and verifies both the DMG
-and appcast with Sparkle. These artifacts use production URLs. Do not distribute
-local builds. The second command loads the packaged updater in a disposable
-test app with scheduled checks off and exercises simulated restart callbacks.
-It does not replace a running installation. The third command renders a temporary
-website from those artifacts, checks repeat runs and rejects mismatched assets.
-
-### Unnotarized releases
-
-Before Developer ID enrollment, use `VERSION=0.2.0 sh scripts/release.sh --unnotarized --draft`
-to prepare an ad-hoc build. Review the draft and verify the assets before
-publishing it. Without `--draft` this publishes immediately. Sparkle still
-requires signed feeds and verifies downloads before extraction. Apple has
-not checked this build for malware. See [Apple’s guidance](https://support.apple.com/en-us/102445)
-for Gatekeeper alerts. Use the manual DMG if updates fail. Switching signing
-identities can require granting permissions again.
-
-### Production
-
-Install a Developer ID Application certificate and configure a notarytool
-Keychain profile. Authenticate GitHub CLI and push the release commit first.
-Use a stable three-part version greater than the latest release. Sparkle uses
-the same dotted version for comparison and display.
-
-```sh
-NOTARY_PROFILE=bloodslides VERSION=0.2.0 sh scripts/release.sh --draft
-```
-
-This signs nested components and the app with hardened runtime, notarizes
-and staples the app and DMG, verifies Sparkle signatures, and creates a GitHub
-draft with the DMG, appcast and build-stats.json. The release script uses
-releases/<version>.html for GitHub and embedded Sparkle notes when present.
-Otherwise GitHub generates notes. Omitting `--draft`
-publishes immediately. Review the draft, then publish as the latest stable
-release so the feed resolves at
-`https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/appcast.xml`.
-Never replace a published DMG under an existing version. Publish fixes under
-a higher version. Before broad rollout, test two signed versions on a separate
-Mac or test account, including staged restart, normal quit, window restoration,
-Accessibility access, failed downloads and manual checks with scheduling off.
-
-### Website publishing
-
-Publishing the latest stable release runs **Sync release website** in GitHub
-Actions. The job checks the version, DMG size and SHA-256 against the packaged
-measurements and checks the feed references that installer. It commits only
-docs/index.html to main. Existing hosting deploys from main/docs. The chart,
-download button and release notes link point at the same version. No Apple
-credentials or Sparkle private keys are needed by the website job.
-
-Local builds, drafts and prereleases leave the website alone. To retry after
-a failure, run **Sync release website** manually on main. It reads the current
-latest release and skips a commit if nothing changed. Releases before 0.2.0
-lack the required metadata. The workflow needs contents write access on main.
+This repository does not currently include a license.
