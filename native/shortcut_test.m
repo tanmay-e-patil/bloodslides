@@ -17,6 +17,24 @@ static void checkKey(unsigned short code, NSEventModifierFlags flags, int expect
     assert(bs_take_shortcut() == expected);
     assert(bs_take_shortcut() == 0);
 }
+static void checkManagementMenu(void) {
+    BSMenuTarget *target = [BSMenuTarget new];
+    NSMenuItem *toggle = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(onToggleManagement:) keyEquivalent:@""];
+    NSMenuItem *slide = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(onSelectWorkspace:) keyEquivalent:@""];
+    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(onQuitApp:) keyEquivalent:@""];
+    assert([target validateMenuItem:toggle] && [toggle.title isEqualToString:@"Disable bloodslides"]);
+    [target onToggleManagement:toggle];
+    assert(bs_poll_hotkey() == 307);
+    // Simulate a pause without touching real windows.
+    g_paused = YES;
+    assert([target validateMenuItem:toggle] && [toggle.title isEqualToString:@"Enable bloodslides"]);
+    assert(![target validateMenuItem:slide]);
+    assert([target validateMenuItem:quit]);
+    bs_set_paused(0);
+    assert([target validateMenuItem:slide]);
+    assert([target validateMenuItem:toggle] && [toggle.title isEqualToString:@"Disable bloodslides"]);
+}
+
 int main(void) {
     @autoreleasepool {
         // Keep capture notifications away from any running daemon.
@@ -36,6 +54,7 @@ int main(void) {
         bs_capture_shortcut(1);
         [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidResignActiveNotification object:NSApp];
         assert(bs_take_shortcut() == -1);
-        puts("capture OK");
+        checkManagementMenu();
+        puts("capture and management menu OK");
     }
 }

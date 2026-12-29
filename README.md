@@ -55,6 +55,6 @@ blood build bloodslides.main -o ./bloodslides
 
 To build and launch the menu bar app, run `sh scripts/build_app.sh && open bloodslides.app`.
 
-With Accessibility access, Bloodslides starts in the menu bar without a Dock icon. Choose **Open bloodslides** from its menu to show the controls. Closing the window keeps workspace management, shortcuts, and gestures running. Choose **Quit bloodslides** to restore parked windows and exit.
+With Accessibility access, Bloodslides starts in the menu bar without a Dock icon. Choose **Open bloodslides** from its menu to show the controls. Closing the window keeps workspace management, shortcuts, and gestures running. Choose **Disable bloodslides** to restore parked windows and pause window management, shortcuts, and gestures. The menu bar shows **Off** until you choose **Enable bloodslides** or relaunch the app. Choose **Quit bloodslides** to restore parked windows and exit.
 
 On first launch, click **Grant Access** in the top banner to enable macOS Accessibility permission (`System Settings -> Privacy & Security -> Accessibility`).

@@ -85,6 +85,7 @@ pub struct AppState {
     pub wake_fd: i32
     pub session_dirty: bool
     pub status_msg: str
+    pub paused: bool = false
     pub pending_rebalance: bool
     pub preview_active: bool
     pub local_hour: i64
@@ -742,7 +743,7 @@ priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm
 }
 
 priv fn apply_current_layout(mut s: AppState) needs { bloodslides.macos.MacWm } {
-    if s.is_settings_helper {
+    if s.is_settings_helper || s.paused {
         return
     }
     s.preview_active = false
@@ -766,7 +767,7 @@ priv fn apply_current_layout(mut s: AppState) needs { bloodslides.macos.MacWm } 
 }
 
 priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { bloodslides.macos.MacWm } {
-    if s.is_settings_helper {
+    if s.is_settings_helper || s.paused {
         return
     }
     s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
@@ -1003,7 +1004,7 @@ priv fn action_uses_key(sc: bloodslides.config.ShortcutsConfig, mods: i64, key: 
 }
 
 priv fn apply_shortcuts(mut s: AppState) needs { bloodslides.macos.MacWm } {
-    if s.is_settings_helper {
+    if s.is_settings_helper || s.paused {
         return
     }
     let sc = s.cfg.shortcuts
@@ -2345,6 +2346,9 @@ priv fn handle_daemon_ipc_cmd(mut s: AppState, cmd: str) needs { std.sys.Env, st
         }
         return
     }
+    if s.paused {
+        return
+    }
     if op == "switch" && parts.len() >= 2 {
         let ws = parse_u64_ascii(parts[1])
         sync_and_apply(mut s, false)
@@ -2469,6 +2473,25 @@ priv fn process_daemon_events(mut s: AppState) -> bool needs { std.sys.Env, std.
             persist_config(mut s)
             continue
         }
+        if code == 307 {
+            s.paused = !s.paused
+            s.pending_rebalance = false
+            s.preview_active = false
+            bloodslides.macos.MacWm.set_paused(if s.paused { 1 } else { 0 })
+            if s.paused {
+                // Restored windows can move freely until management resumes.
+                for i in 0..s.eng.windows.len() {
+                    s.eng.windows[i].parked = false
+                }
+            } else {
+                apply_shortcuts(mut s)
+                sync_and_apply(mut s, true)
+            }
+            continue
+        }
+        if s.paused {
+            continue
+        }
         let action = bloodslides.macos.decode_hotkey(code, s.eng.active_workspace)
         handle_hotkey(mut s, action)
     }
@@ -2486,6 +2509,9 @@ priv fn process_daemon_events(mut s: AppState) -> bool needs { std.sys.Env, std.
         handle_daemon_ipc_cmd(mut s, cmd)
     }
 
+    if s.paused {
+        return false
+    }
     if bloodslides.macos.MacWm.poll_animation_done() != 0 && s.pending_rebalance {
         s.pending_rebalance = false
         rebalance_active_layout(mut s)
