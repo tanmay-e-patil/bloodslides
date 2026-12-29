@@ -3,11 +3,10 @@
 // for workspace switching, layout cycling, focus cycling, floating toggles, and exact
 // compute_layout_ops window rectangles, with a JS fallback when opened without HTTP.
 
-const LAYOUTS = ["monocle", "split-h", "split-v"]
+const LAYOUTS = ["monocle", "split-h"]
 const LAYOUT_LABELS = {
   monocle: "Monocle",
-  "split-h": "Split H",
-  "split-v": "Split V",
+  "split-h": "Split",
 }
 
 const WINDOWS_META = [
@@ -15,13 +14,13 @@ const WINDOWS_META = [
     id: 1,
     ws: 1,
     app: "Ghostty",
-    title: "~/projects/bloodslides — blood build --release",
+    title: "~/projects/bloodslides · blood build --release",
     tag: "terminal",
     lines: [
       "$ blood check && blood lint",
       "  ok  0 warnings, 0 errors (142 ms)",
       "$ sh scripts/build_app.sh",
-      "  built bloodslides.app (2.18 MB)",
+      "  built bloodslides.app",
       "$ open bloodslides.app",
     ],
   },
@@ -29,7 +28,7 @@ const WINDOWS_META = [
     id: 2,
     ws: 1,
     app: "Zed",
-    title: "src/engine.blood — bloodslides",
+    title: "src/engine.blood · bloodslides",
     tag: "editor",
     lines: [
       "pub fn switch_workspace(mut eng: WmEngine, target_ws: u64) {",
@@ -43,7 +42,7 @@ const WINDOWS_META = [
     id: 3,
     ws: 2,
     app: "Safari",
-    title: "blood-lang.org — Language Reference",
+    title: "blood-lang.org · Language Reference",
     tag: "browser",
     lines: [
       "Algebraic Effects & Native FFI",
@@ -79,11 +78,11 @@ const WINDOWS_META = [
     id: 6,
     ws: 3,
     app: "Slack",
-    title: "#bloodslides — release-0.1.0",
+    title: "#bloodslides · release-0.1.0",
     tag: "chat",
     lines: [
-      "binary: 1.88 MB · app bundle: 2.18 MB · zip: 1.11 MB",
-      "three-finger swipe feels instant on internal & external trackpads",
+      "Did you try the new shortcuts?",
+      "Yes, I mapped Safari to slide 2.",
     ],
   },
   {
@@ -94,7 +93,7 @@ const WINDOWS_META = [
     tag: "settings",
     lines: [
       "Default layout: Monocle · Inner gap: 8 px",
-      "Theme: Auto (Blood 12:00 AM – 6:00 AM)",
+      "Theme: Auto (Blood 12:00 AM to 6:00 AM)",
       "Rules: Ghostty → 1 · Safari → 2 · Slack → 3",
     ],
   },
@@ -102,11 +101,10 @@ const WINDOWS_META = [
     id: 8,
     ws: 4,
     app: "Calculator",
-    title: "Floating · ⌥F",
+    title: "Floating",
     tag: "float",
     lines: [
-      "2.18 MB / 1.11 MB = 1.96× zip ratio",
-      "Floating window stays above tiled layers",
+      "1440 ÷ 2 = 720",
     ],
   },
 ]
@@ -115,7 +113,7 @@ const WINDOWS_META = [
 // [active_ws, prev_ws, ws1..4_layout, ws1..4_focused_id, win1..8_ws, win1..8_float, focused_win_id]
 const INITIAL_STATE = [
   1, 2,
-  0, 1, 2, 0,
+  0, 1, 1, 0,
   1, 3, 5, 7,
   1, 1, 2, 2, 3, 3, 4, 4,
   0, 0, 0, 0, 0, 0, 0, 1,
@@ -165,7 +163,7 @@ function fallbackStep(cmd, arg, viewW, viewH, prev) {
     s[0] = p
     s[26] = s[6 + p - 1]
   } else if (cmd === 3) {
-    s[2 + active - 1] = (s[2 + active - 1] + 1) % 3
+    s[2 + active - 1] = (s[2 + active - 1] + 1) % 2
   } else if (cmd === 4) {
     const ids = []
     for (let i = 0; i < 8; i++) if (s[10 + i] === active) ids.push(i + 1)
@@ -217,18 +215,12 @@ function fallbackStep(cmd, arg, viewW, viewH, prev) {
         rects[i * 4 + 1] = pad
         rects[i * 4 + 2] = uw
         rects[i * 4 + 3] = uh
-      } else if (mode === 1) {
+      } else {
         const w = (uw - gap * (n - 1)) / n
         rects[i * 4] = pad + idx * (w + gap)
         rects[i * 4 + 1] = pad
         rects[i * 4 + 2] = w
         rects[i * 4 + 3] = uh
-      } else {
-        const h = (uh - gap * (n - 1)) / n
-        rects[i * 4] = pad
-        rects[i * 4 + 1] = pad + idx * (h + gap)
-        rects[i * 4 + 2] = uw
-        rects[i * 4 + 3] = h
       }
     })
   }
@@ -300,7 +292,7 @@ export function initStage() {
           `<span class="mock-dots" aria-hidden="true"><i></i><i></i><i></i></span>` +
           `<span class="mock-title"></span>` +
           `<span class="mock-badge"></span>`
-        bar.querySelector(".mock-title").textContent = `${meta.app} — ${meta.title}`
+        bar.querySelector(".mock-title").textContent = `${meta.app} · ${meta.title}`
         bar.querySelector(".mock-badge").textContent = meta.tag
 
         const body = document.createElement("div")

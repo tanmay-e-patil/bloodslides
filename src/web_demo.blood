@@ -7,9 +7,6 @@ priv fn decode_layout(code: i32) -> bloodslides.engine.LayoutMode {
     if code == 1 {
         return bloodslides.engine.LayoutMode.TileHorizontal
     }
-    if code == 2 {
-        return bloodslides.engine.LayoutMode.TileVertical
-    }
     bloodslides.engine.LayoutMode.Monocle
 }
 
@@ -17,7 +14,6 @@ priv fn encode_layout(mode: bloodslides.engine.LayoutMode) -> i32 {
     match mode {
         bloodslides.engine.LayoutMode.Monocle => 0,
         bloodslides.engine.LayoutMode.TileHorizontal => 1,
-        bloodslides.engine.LayoutMode.TileVertical => 2,
     }
 }
 

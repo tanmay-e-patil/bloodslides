@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>bloodslides — Workspaces, written in Blood</title>
-  <meta name="description" content="A monocle-first, AeroSpace-inspired virtual workspace window manager for macOS, written in Blood. 2.18 MB app, 1.88 MB binary, native Metal UI.">
+  <title>bloodslides | Virtual workspaces for macOS</title>
+  <meta name="description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Try bloodslides in your browser.">
   <meta name="theme-color" content="#0a0a0b">
-  <meta property="og:title" content="bloodslides — Workspaces, written in Blood">
-  <meta property="og:description" content="A monocle-first virtual workspace manager for macOS written in Blood. Instant switching, three-finger swipes, native Metal UI — in a 2.18 MB app.">
+  <meta property="og:title" content="bloodslides | Virtual workspaces for macOS">
+  <meta property="og:description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Try bloodslides in your browser.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="bloodslides">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -665,31 +665,8 @@
       font-variant-numeric: tabular-nums;
     }
 
-    thead th {
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--ink-3);
-      text-align: left;
-      padding: 10px 16px;
-      border-bottom: 1px solid var(--line);
-      white-space: nowrap;
-    }
-
-    thead th:last-child { text-align: right; }
-
     tbody tr { border-bottom: 1px solid var(--line); }
     tbody tr:last-child { border-bottom: 0; }
-
-    tbody tr.group th {
-      padding: 11px 16px 5px;
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--ink-3);
-      text-align: left;
-      background: rgba(255, 255, 255, 0.015);
-    }
 
     tbody th[scope="row"],
     tbody td {
@@ -703,16 +680,6 @@
     tbody th[scope="row"] {
       white-space: nowrap;
       width: 210px;
-    }
-
-    tbody td.action { color: var(--ink); }
-
-    tbody td.scope {
-      text-align: right;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--ink-3);
-      white-space: nowrap;
     }
 
     .key {
@@ -729,28 +696,13 @@
       line-height: 1.5;
     }
 
-    .key-sep {
-      color: var(--ink-3);
-      margin: 0 3px;
-      font-size: 11px;
-    }
-
     @container (width < 520px) {
-      td.scope, th.scope { display: none; }
       tbody th[scope="row"] { width: auto; }
-      thead th, tbody th[scope="row"], tbody td {
+      tbody th[scope="row"], tbody td {
         padding-left: 12px;
         padding-right: 12px;
         font-size: 12.5px;
       }
-    }
-
-    /* Two-column lower section */
-    .cols {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-      margin-bottom: 14px;
     }
 
     .card {
@@ -760,51 +712,7 @@
       padding: 16px 18px;
     }
 
-    .card h2 { margin-bottom: 3px; }
-    .card .sub {
-      font-size: 12px;
-      color: var(--ink-3);
-      margin: 0 0 10px;
-    }
-
-    .kv, .notes {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .kv li {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      padding: 6px 0;
-      border-top: 1px solid var(--line);
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .kv li span:first-child { color: var(--ink-2); }
-    .kv li b { font-weight: 600; color: var(--ink); }
-    .kv li small { color: var(--ink-3); font-weight: 400; margin-left: 5px; font-size: 11.5px; }
-
-    .notes li {
-      padding: 7.5px 0;
-      border-top: 1px solid var(--line);
-      font-size: 13px;
-      line-height: 1.48;
-      color: var(--ink-2);
-      text-wrap: pretty;
-    }
-
-    .notes a {
-      color: var(--ink);
-      text-decoration: underline;
-      text-decoration-color: var(--line-strong);
-      text-underline-offset: 3px;
-    }
-
-    .notes a:hover { text-decoration-color: var(--ink); }
+    .card h2 { margin-bottom: 10px; }
 
     /* System & setup list */
     .platforms { margin-bottom: 32px; }
@@ -833,13 +741,6 @@
       font-weight: 600;
     }
 
-    .platform-name small {
-      display: block;
-      font-size: 11.5px;
-      font-weight: 400;
-      color: var(--ink-3);
-    }
-
     code.inline {
       font-family: var(--mono);
       font-size: 11.5px;
@@ -849,10 +750,9 @@
       padding: 1px 5px;
     }
 
-    .platform-list .cmd {
-      margin-top: 8px;
-      background: var(--bg);
-    }
+    summary { cursor: pointer; color: var(--ink); }
+    .footnotes { overflow-wrap: anywhere; }
+    .footnotes .metrics-strip { margin-bottom: 14px; }
 
     /* Footnotes & footer */
     .footnotes {
@@ -864,7 +764,7 @@
     }
 
     .footnotes p {
-      margin: 0 0 6px;
+      margin: 10px 0 0;
       text-wrap: pretty;
     }
 
@@ -902,9 +802,7 @@
       .rack { padding: 16px 14px 14px; }
       .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .stage-viewport { height: 210px; }
-      .cols { grid-template-columns: 1fr; }
       .platform-list li { grid-template-columns: 1fr; gap: 3px; }
-      .platform-name small { display: inline; margin-left: 6px; }
       .sec-head { flex-direction: column; gap: 2px; }
     }
   </style>
@@ -928,10 +826,10 @@
 
     <main>
       <section class="hero">
-        <h1>Workspaces, written in <span class="accent">Blood.</span></h1>
+        <h1>Virtual workspaces for <span class="accent">macOS</span></h1>
         <p class="lede">
-          A monocle-first, AeroSpace-inspired virtual workspace manager for macOS.
-          Instant switching, three-finger swipes, and a native Metal control center &mdash; in a 2.18&nbsp;MB app.
+          Keep your editor on one slide and your browser on another.
+          Switch slides with a keyboard shortcut or a three-finger swipe.
         </p>
         <div class="actions">
           <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg">
@@ -944,37 +842,36 @@
           <span class="meta">macOS 15+ &middot; Apple silicon</span>
         </div>
         <nav class="alt-downloads" aria-label="Additional links">
-          <a href="https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg">macOS .dmg</a>
-          <span class="sep" aria-hidden="true">&middot;</span>
           <a href="https://github.com/tanmay-e-patil/bloodslides/releases">All releases</a>
           <span class="sep" aria-hidden="true">&middot;</span>
           <a href="#build-cmd" data-toggle-build aria-expanded="false">Build from source</a>
-          <span class="sep" aria-hidden="true">&middot;</span>
-          <a href="https://github.com/tanmay-e-patil/bloodslides">Source on GitHub</a>
         </nav>
-        <div class="cmd" data-build-cmd hidden>
-          <code id="build-cmd">git clone https://github.com/tanmay-e-patil/bloodslides.git &amp;&amp; cd bloodslides &amp;&amp; sh scripts/build_app.sh &amp;&amp; open bloodslides.app</code>
-          <span class="copy">
-            <button type="button" class="copy-button" command="--copy" commandfor="build-cmd">
-              <svg class="ico-copy" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="5" y="5" width="8.5" height="8.5" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
-                <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4"/>
-              </svg>
-              <svg class="ico-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M3.2 8.4 6.5 11.6 12.8 4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <span>Copy<span class="sr-only"> build from source command</span></span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
+        <div data-build-cmd hidden>
+          <p class="sec-note">This command requires <a href="https://blood-lang.org">Blood</a> at <code>~/.blood/bin/blood</code>.</p>
+          <div class="cmd">
+            <code id="build-cmd">git clone https://github.com/tanmay-e-patil/bloodslides.git &amp;&amp; cd bloodslides &amp;&amp; sh scripts/build_app.sh &amp;&amp; open bloodslides.app</code>
+            <span class="copy">
+              <button type="button" class="copy-button" command="--copy" commandfor="build-cmd">
+                <svg class="ico-copy" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="5" y="5" width="8.5" height="8.5" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
+                  <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4"/>
+                </svg>
+                <svg class="ico-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3.2 8.4 6.5 11.6 12.8 4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Copy<span class="sr-only"> build from source command</span></span>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
         </div>
       </section>
 
       <section class="rack" data-stage tabindex="0" aria-label="Interactive virtual workspace preview">
         <div class="rack-head">
-          <h2>Virtual workspaces</h2>
+          <h2>Try it here</h2>
           <div class="legend">
-            <span><i class="dot tiled"></i>Swipe or click</span>
+            <span><i class="dot tiled"></i>Swipe or pick a slide</span>
             <span><i class="dot active"></i>Focused window</span>
           </div>
         </div>
@@ -1003,15 +900,87 @@
               <button type="button" class="ctrl-btn" data-ws-btn="3" aria-pressed="false">4</button>
             </div>
             <div class="ws-actions" role="group" aria-label="Workspace actions">
-              <button type="button" class="ctrl-btn" data-action-layout>Layout <kbd>&#8997;M</kbd></button>
-              <button type="button" class="ctrl-btn" data-action-cycle>Next <kbd>&#8997;J</kbd></button>
-              <button type="button" class="ctrl-btn" data-action-float aria-pressed="false">Float <kbd>&#8997;F</kbd></button>
+              <button type="button" class="ctrl-btn" data-action-layout>Layout <kbd>M</kbd></button>
+              <button type="button" class="ctrl-btn" data-action-cycle>Next <kbd>J</kbd></button>
+              <button type="button" class="ctrl-btn" data-action-float aria-pressed="false">Float <kbd>F</kbd></button>
             </div>
           </div>
         </div>
 
         <div class="sr-only" role="status" aria-live="polite" data-stage-live></div>
+      </section>
 
+      <section class="card platforms" id="setup" aria-labelledby="setup-title">
+        <h2 id="setup-title">Getting started</h2>
+        <ul class="platform-list">
+          <li>
+            <div class="platform-name">Accessibility</div>
+            <div>Click Grant Access on first launch. Enable bloodslides in System Settings → Privacy &amp; Security → Accessibility.</div>
+          </li>
+          <li>
+            <div class="platform-name">Trackpad</div>
+            <div>Under Trackpad → More Gestures, set “Swipe between full-screen applications” to four fingers or turn it off. This avoids switching Spaces by accident.</div>
+          </li>
+          <li>
+            <div class="platform-name">Menu bar</div>
+            <div>bloodslides runs in the menu bar without a Dock icon. Shortcuts and swipes still work when you close settings. Choose Quit bloodslides to restore hidden windows.</div>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="shortcuts-title">
+        <div class="sec-head">
+          <h2 id="shortcuts-title">Default shortcuts</h2>
+          <span class="sec-note">Change these in Shortcuts. ⌥ is Option and ⇧ is Shift.</span>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shortcuts-title">
+          <table>
+            <tbody>
+              <tr>
+                <th scope="row">Three-finger swipe</th>
+                <td>Move left or right between slides</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ ←</span> <span class="key">⌥ →</span></th>
+                <td>Go to the previous or next slide with windows</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ 1…9</span> <span class="key">⌥ A…Z</span></th>
+                <td>Switch to a slide</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ Tab</span></th>
+                <td>Return to the last slide</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ ⇧ 1…9</span> <span class="key">⌥ ⇧ A…Z</span></th>
+                <td>Move the focused window to a slide</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ ]</span> <span class="key">⌥ [</span></th>
+                <td>Focus the next or previous window</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ /</span></th>
+                <td>Switch between one full-size window and a split view</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ ,</span></th>
+                <td>Float a window or tile it again</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="key">⌥ .</span></th>
+                <td>Sync windows and reapply the layout</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <details class="footnotes">
+        <summary>Configuration and build details</summary>
+        <p>Assign apps to slides, set floating rules, adjust margins and gaps, or use full-bleed mode. You can also schedule the Blood and Hex themes. bloodslides saves these settings in <code class="inline">~/.config/bloodslides/config.json</code>.</p>
+        <p>Inspired by AeroSpace, bloodslides opens in Monocle mode by default. It tracks window events, uses Metal for its controls and ScreenCaptureKit for transitions, and reads trackpad gestures through MultitouchSupport.</p>
         <div class="metrics-strip">
           <div class="metric-cell">
             <div class="metric-val" data-n="bundle">2.18&nbsp;MB</div>
@@ -1030,149 +999,13 @@
           </div>
           <div class="metric-cell">
             <div class="metric-val"><span class="accent" data-n="libs">17</span></div>
-            <div class="metric-label">System libs</div>
-            <div class="metric-sub">0 external deps</div>
+            <div class="metric-label">System libraries</div>
+            <div class="metric-sub">No external dependencies</div>
           </div>
         </div>
-      </section>
-
-      <section aria-labelledby="shortcuts-title">
-        <div class="sec-head">
-          <h2 id="shortcuts-title">Shortcuts &amp; gestures</h2>
-          <span class="sec-note">Global hotkeys &middot; MultitouchSupport</span>
-        </div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shortcuts-title">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Input</th>
-                <th scope="col">Action</th>
-                <th scope="col" class="scope">Scope</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr class="group"><th colspan="3" scope="colgroup">Workspaces</th></tr>
-              <tr>
-                <th scope="row">Three-finger swipe</th>
-                <td class="action">Next or previous workspace, stopping at 1 and 9</td>
-                <td class="scope">Trackpad</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; 1..9</span></th>
-                <td class="action">Switch to workspace 1&ndash;9</td>
-                <td class="scope">Global</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; Tab</span></th>
-                <td class="action">Switch to previous workspace</td>
-                <td class="scope">Global</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; &#8679; 1..9</span></th>
-                <td class="action">Move focused window to workspace 1&ndash;9</td>
-                <td class="scope">Window</td>
-              </tr>
-
-              <tr class="group"><th colspan="3" scope="colgroup">Windows &amp; layout</th></tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; J</span><span class="key-sep">/</span><span class="key">&#8997; K</span></th>
-                <td class="action">Cycle next / previous window in active workspace</td>
-                <td class="scope">Workspace</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; M</span></th>
-                <td class="action">Cycle layout (Monocle &rarr; Split H &rarr; Split V)</td>
-                <td class="scope">Workspace</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; F</span></th>
-                <td class="action">Toggle Floating on the focused window</td>
-                <td class="scope">Window</td>
-              </tr>
-              <tr>
-                <th scope="row"><span class="key">&#8997; R</span></th>
-                <td class="action">Sync windows &amp; re-apply layout</td>
-                <td class="scope">All</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="cols">
-        <div class="card">
-          <h2>Footprint</h2>
-          <p class="sub">macOS 15 &middot; Apple silicon release build</p>
-          <ul class="kv">
-            <li><span>App bundle</span><b data-n="bundle">2.18&nbsp;MB</b></li>
-            <li><span>Main binary</span><b data-n="binary">1.88&nbsp;MB</b></li>
-            <li><span>DMG</span><b data-n="dmg">1.58&nbsp;MB</b></li>
-            <li><span>Linked system libraries</span><b data-n="libs">17</b></li>
-            <li><span>External runtime deps</span><b data-n="deps">0</b></li>
-            <li><span>Virtual workspaces</span><b><span data-n="workspaces">9</span><small>1..9</small></b></li>
-          </ul>
-        </div>
-
-        <div class="card">
-          <h2>Good to know</h2>
-          <p class="sub">Early release &middot; <span data-n="version">0.1.0</span></p>
-          <ul class="notes">
-            <li>Runs from the menu bar with no Dock icon. Closing the control window keeps workspaces, hotkeys, and swipes active.</li>
-            <li>Requires Accessibility permission in <strong>System Settings &rarr; Privacy &amp; Security &rarr; Accessibility</strong>.</li>
-            <li>Set Trackpad <em>Swipe between full-screen applications</em> to four fingers or off so three-finger swipes stay exclusive.</li>
-            <li>Choose <strong>Quit bloodslides</strong> anytime to restore all parked windows cleanly.</li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="card platforms" id="setup" aria-labelledby="setup-title">
-        <h2 id="setup-title" style="margin-bottom: 10px">Setup &amp; configuration</h2>
-        <ul class="platform-list">
-          <li>
-            <div class="platform-name">macOS<small>15+, Apple silicon</small></div>
-            <div>
-              Menu bar app with a GPU-accelerated Metal UI (<code class="inline">pkg/ui</code>), event-driven window tracking,
-              ScreenCaptureKit snapshot transitions, and global trackpad gestures.
-            </div>
-          </li>
-          <li>
-            <div class="platform-name">Config<small>JSON, live-saved</small></div>
-            <div>
-              App-to-workspace routing rules, floating overrides, outer padding, inner split gaps, full-bleed mode, and
-              scheduled Blood/Hex themes live in <code class="inline">~/.config/bloodslides/config.json</code>.
-            </div>
-          </li>
-          <li>
-            <div class="platform-name">Build<small>Blood toolchain</small></div>
-            <div>
-              Build the signed menu bar app locally with <a href="https://blood-lang.org" style="text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; color: var(--ink);">Blood</a> (<code class="inline">~/.blood/bin/blood</code>):
-              <div class="cmd">
-                <code id="local-build-cmd">sh scripts/build_app.sh &amp;&amp; open bloodslides.app</code>
-                <span class="copy">
-                  <button type="button" class="copy-button" command="--copy" commandfor="local-build-cmd">
-                    <svg class="ico-copy" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <rect x="5" y="5" width="8.5" height="8.5" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
-                      <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4"/>
-                    </svg>
-                    <svg class="ico-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M3.2 8.4 6.5 11.6 12.8 4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                    <span>Copy<span class="sr-only"> local build command</span></span>
-                  </button>
-                  <span class="tip" role="status"></span>
-                </span>
-              </div>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <section class="footnotes" aria-label="Methodology">
-        <p>
-          Measured from the arm64 release build of bloodslides 0.1.0 on macOS (decimal MB, <code class="inline">otool -L</code> for linked system libraries).
-          Links only Apple system frameworks: ApplicationServices, Carbon, Cocoa, CoreGraphics, QuartzCore, ScreenCaptureKit, AppKit, Metal, CoreText, ImageIO, UniformTypeIdentifiers, CoreVideo, IOSurface, CoreFoundation, Foundation, libobjc, and libSystem.
-        </p>
-      </section>
+        <p>Sizes use decimal MB for the Apple silicon release. <code class="inline">otool -L</code> lists the linked system libraries.</p>
+        <p>ApplicationServices, Carbon, Cocoa, CoreGraphics, QuartzCore, ScreenCaptureKit, AppKit, Metal, CoreText, ImageIO, UniformTypeIdentifiers, CoreVideo, IOSurface, CoreFoundation, Foundation, libobjc, and libSystem.</p>
+      </details>
     </main>
 
     <footer>
