@@ -187,16 +187,112 @@ static NSArray<NSNumber *> *bs_parse_tray_csv(const uint8_t *tray_csv, int32_t t
     return out;
 }
 
+@class BSHudSlide;
+
+@interface BSHudSlideOverlay : NSView
+@property (weak) BSHudSlide *slide;
+@end
+
 @interface BSHudSlide : NSView
 @property NSInteger number;
 @property BOOL selected;
 @property BOOL occupied;
 @property BOOL clean;
 @property (strong) CAGradientLayer *glint;
+@property (strong) NSView *glassView;
+@property (strong) BSHudSlideOverlay *overlayView;
+- (void)updateAppearance;
+@end
+
+@implementation BSHudSlideOverlay
+- (void)drawRect:(NSRect)dirtyRect {
+    BSHudSlide *s = self.slide;
+    if (!s) return;
+    BOOL light = s.selected && s.clean;
+    NSRect glass = NSInsetRect(self.bounds, 0.5, 0.5);
+
+    // Frosted writing area above the specimen.
+    [[NSColor colorWithWhite:light ? 0.0 : 1.0 alpha:light ? 0.08 : 0.18] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4, 44, 32, 25) xRadius:3 yRadius:3] fill];
+
+    NSColor *ink = light ? NSColor.blackColor : NSColor.whiteColor;
+    NSString *digit = bs_slide_label((int32_t)s.number);
+    NSShadow *labelShadow = nil;
+    if (!light) {
+        labelShadow = [[NSShadow alloc] init];
+        labelShadow.shadowColor = [NSColor colorWithWhite:0 alpha:0.35];
+        labelShadow.shadowOffset = NSMakeSize(0, -0.5);
+        labelShadow.shadowBlurRadius = 1.5;
+    }
+    NSMutableDictionary *attrs = [@{
+        NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: [ink colorWithAlphaComponent:s.selected || s.occupied ? 1.0 : 0.78]
+    } mutableCopy];
+    if (labelShadow) {
+        attrs[NSShadowAttributeName] = labelShadow;
+    }
+    NSSize size = [digit sizeWithAttributes:attrs];
+    [digit drawAtPoint:NSMakePoint(round(NSMidX(glass) - size.width / 2),
+                                   round(56 - size.height / 2)) withAttributes:attrs];
+    if (s.occupied) {
+        NSColor *spot = s.selected || s.clean ? ink : NSColor.systemRedColor;
+        [spot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(16, 18, 8, 8)] fill];
+    }
+}
 @end
 
 @implementation BSHudSlide
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.wantsLayer = YES;
+#if defined(__MAC_26_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_26_0
+    if (@available(macOS 26.0, *)) {
+        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:self.bounds];
+        glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        glass.cornerRadius = 6.0;
+        glass.style = NSGlassEffectViewStyleClear;
+
+        BSHudSlideOverlay *overlay = [[BSHudSlideOverlay alloc] initWithFrame:self.bounds];
+        overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        overlay.slide = self;
+        glass.contentView = overlay;
+
+        [self addSubview:glass];
+        _glassView = glass;
+        _overlayView = overlay;
+    }
+#endif
+    return self;
+}
+
+- (void)updateAppearance {
+#if defined(__MAC_26_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_26_0
+    if (@available(macOS 26.0, *)) {
+        if ([_glassView isKindOfClass:[NSGlassEffectView class]]) {
+            NSGlassEffectView *glass = (NSGlassEffectView *)_glassView;
+            BOOL light = self.selected && self.clean;
+            BOOL red = self.selected && !self.clean;
+            BOOL solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+            glass.style = solid ? NSGlassEffectViewStyleRegular : NSGlassEffectViewStyleClear;
+            if (light) {
+                glass.tintColor = [NSColor colorWithWhite:1.0 alpha:solid ? 0.96 : 0.45];
+            } else if (red) {
+                glass.tintColor = [NSColor colorWithSRGBRed:0.86 green:0.01 blue:0.08 alpha:solid ? 0.96 : 0.42];
+            } else {
+                glass.tintColor = solid ? [NSColor colorWithSRGBRed:0.08 green:0.08 blue:0.11 alpha:0.92] : nil;
+            }
+            _overlayView.needsDisplay = YES;
+            return;
+        }
+    }
+#endif
+    self.needsDisplay = YES;
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
+    if (_glassView != nil) return;
     BOOL light = self.selected && self.clean;
     BOOL red = self.selected && !self.clean;
     BOOL solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
@@ -264,7 +360,7 @@ static uint64_t g_hud_generation = 0;
         BSHudSlide *slide = [[BSHudSlide alloc] initWithFrame:rect];
         slide.number = _tray[i].integerValue;
         slide.wantsLayer = YES;
-        slide.layer.shadowOpacity = 0.42;
+        slide.layer.shadowOpacity = slide.glassView ? 0.2 : 0.42;
         slide.layer.shadowOffset = CGSizeMake(0, -2);
         slide.layer.shadowRadius = 3;
         [self addSubview:slide];
@@ -294,7 +390,7 @@ static uint64_t g_hud_generation = 0;
         slide.clean = g_theme_is_hex;
         slide.selected = ws == active;
         slide.occupied = (ws >= 1 && ws <= 63) && ((mask & (1ULL << (uint64_t)(ws - 1))) != 0);
-        slide.needsDisplay = YES;
+        [slide updateAppearance];
         CALayer *layer = slide.layer;
         // Stack both sides toward the selected slide so its edges stay exposed.
         layer.zPosition = (CGFloat)(count - labs(i - activePos));
@@ -331,6 +427,7 @@ static uint64_t g_hud_generation = 0;
         NSInteger distance = labs(i - center);
         double delay = distance * step;
         slide.clean = !clean;
+        [slide updateAppearance];
         CAKeyframeAnimation *motion;
         if (slide.selected) {
             [slide.layer removeAnimationForKey:@"lift"];
@@ -353,11 +450,11 @@ static uint64_t g_hud_generation = 0;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (peak + delay) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             if (generation != g_hud_generation) return;
             slide.clean = clean;
-            slide.needsDisplay = YES;
+            [slide updateAppearance];
             if (!clean || slide.selected) return;
             CAGradientLayer *glint = [CAGradientLayer layer];
             glint.frame = slide.bounds;
-            glint.cornerRadius = 4;
+            glint.cornerRadius = slide.glassView ? 6 : 4;
             glint.startPoint = CGPointMake(0, 0.3);
             glint.endPoint = CGPointMake(1, 0.7);
             glint.colors = @[(id)NSColor.clearColor.CGColor, (id)NSColor.whiteColor.CGColor,
