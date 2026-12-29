@@ -14,6 +14,7 @@ pub enum Msg {
     Wake
     FlushSession
     SafetySync
+    CheckUpdates
     CloseControls
     SelectTab { idx: u64 }
     RequestTrust
@@ -91,6 +92,7 @@ pub struct AppState {
     pub local_hour: i64
     pub is_hex_theme: bool
     pub launch_at_login: bool
+    pub update_label: str
     pub trackpad_conflict: i32
     pub editor: ShortcutEditor = ShortcutEditor {}
     pub undo_shortcuts: bloodslides.config.ShortcutsConfig = bloodslides.config.ShortcutsConfig {}
@@ -1240,7 +1242,15 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             }
             s.session_dirty = false
         }
+        Msg.CheckUpdates => {
+            send_daemon_cmd(if s.update_label == "Restart to Update" { "restart_update" } else { "update" })
+        }
         Msg.SafetySync => {
+            if s.is_settings_helper {
+                let label_buf: Vec<u8> = Vec.filled(96, 0)
+                let n = bloodslides.macos.MacWm.update_label(mut label_buf, 96)
+                s.update_label = bloodslides.macos.read_utf8_buf(label_buf, n)
+            }
             if s.undo_ticks > 0 { s.undo_ticks = s.undo_ticks - 1 }
             if s.is_settings_helper {
                 if s.controls_visible {
@@ -1631,6 +1641,11 @@ priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
             v.button_box("nav_2", "App Rules", .Fill, .Hug, if s.active_tab == Tab.Rules { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 2 })
             v.button_box("nav_3", "Shortcuts", .Fill, .Hug, if s.active_tab == Tab.Shortcuts { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 3 })
             v.button_box("nav_4", "Theme & Sound", .Fill, .Hug, if s.active_tab == Tab.Theme { st.nav_item_active } else { st.nav_item }, Msg.SelectTab { idx: 4 })
+        }
+        if !s.update_label.is_empty() {
+            v.col("update_space", ui.Box { h: .Fill }) { mut _v => }
+            ui.kit.divider_h(mut v, "update_div", .Dark)
+            v.button_box("update", s.update_label, .Fill, .Hug, st.nav_item, Msg.CheckUpdates)
         }
     }
 }
@@ -2314,6 +2329,10 @@ priv fn handle_daemon_ipc_cmd(mut s: AppState, cmd: str) needs { std.sys.Env, st
         return
     }
     let op = parts[0]
+    if op == "update" || op == "restart_update" {
+        bloodslides.macos.MacWm.update_check(if op == "restart_update" { 1 } else { 0 })
+        return
+    }
     if op == "reload_shortcuts" {
         // Reapplying layout here would raise the focused window over Settings.
         let fresh = bloodslides.config.load_config()
@@ -2459,6 +2478,11 @@ priv fn process_daemon_events(mut s: AppState) -> bool needs { std.sys.Env, std.
             should_quit = true
             break
         }
+        if code == 308 {
+            if !s.eng.windows.is_empty() { persist_session(s) }
+            bloodslides.macos.MacWm.update_resume()
+            continue
+        }
         if code == 306 {
             // Menu opening: flush latest session state for the prewarmed settings helper.
             if !s.eng.windows.is_empty() {
@@ -2574,6 +2598,7 @@ priv fn run_settings_helper(prewarm: bool) -> u8 needs { std.sys.Env, std.sys.Fs
         local_hour: initial_hour,
         is_hex_theme: initial_hex,
         launch_at_login: initial_login,
+        update_label: "",
         trackpad_conflict: initial_tp_conflict,
         show_letter_slides: false,
         expanded_app_letters: "",
@@ -2645,6 +2670,7 @@ priv fn run_daemon() -> u8 needs { std.sys.Env, std.sys.Fs, bloodslides.macos.Ma
         local_hour: initial_hour,
         is_hex_theme: initial_hex,
         launch_at_login: false,
+        update_label: "",
         trackpad_conflict: 0,
         show_letter_slides: false,
         expanded_app_letters: "",

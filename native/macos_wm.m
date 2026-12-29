@@ -638,6 +638,42 @@ static void bs_schedule_prewarm_reap(void);
 
 @end
 
+@protocol BSUpdateActions
+- (void)attach:(NSMenu *)menu flush:(void (^)(void))flush;
+- (void)check:(id)sender;
+- (void)resumeInstallation;
+@end
+static id<BSUpdateActions> g_updater;
+
+static void bs_attach_updater(NSMenu *menu) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    if (!g_is_daemon_mode || ![bundle objectForInfoDictionaryKey:@"SUFeedURL"]) return;
+    NSString *path = [bundle.privateFrameworksPath stringByAppendingPathComponent:@"Updater.dylib"];
+    if (!dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL)) {
+        NSLog(@"Updater unavailable: %s", dlerror());
+        return;
+    }
+    g_updater = [NSClassFromString(@"BSUpdater") new];
+    [g_updater attach:menu flush:^{ bs_push_hotkey_event(308); }];
+    [menu addItem:NSMenuItem.separatorItem];
+}
+
+void bs_update_check(int32_t restart) {
+    // Settings may still be showing the previous label while a download completes.
+    BOOL ready = [[NSUserDefaults.standardUserDefaults stringForKey:@"BSUpdateLabel"] isEqualToString:@"Restart to Update"];
+    if (ready == (restart != 0)) [g_updater check:nil];
+}
+void bs_update_resume(void) { [g_updater resumeInstallation]; }
+
+int32_t bs_update_label(uint8_t *buf, int32_t cap) {
+    @autoreleasepool {
+        if (![NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"]) return 0;
+        NSString *title = [NSUserDefaults.standardUserDefaults stringForKey:@"BSUpdateLabel"];
+        if (!title || cap <= 0 || ![title getCString:(char *)buf maxLength:cap encoding:NSUTF8StringEncoding]) return 0;
+        return (int32_t)strlen((char *)buf);
+    }
+}
+
 static id g_command_monitor;
 static NSStatusItem *g_status_item = nil;
 static BSMenuTarget *g_menu_target = nil;
@@ -2525,6 +2561,10 @@ int32_t bs_register_hotkeys(void) {
                          queue:nil
                     usingBlock:^(NSNotification * _Nonnull note) {
                         (void)note;
+                        if (g_is_daemon_mode) {
+                            bs_daemon_shutdown();
+                            bs_unregister_hotkeys();
+                        }
                         bs_restore_all_parked();
                     }];
     }
@@ -2779,6 +2819,7 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
                 toggle.target = g_menu_target;
                 [menu addItem:toggle];
 
+                bs_attach_updater(menu);
                 NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit bloodslides" action:@selector(onQuitApp:) keyEquivalent:@"q"];
                 quitItem.target = g_menu_target;
                 [menu addItem:quitItem];
@@ -2801,14 +2842,8 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
                         }
                         return event;
                     }];
-                NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-                if (![prefs boolForKey:@"requestedSnapshotAccess"]) {
-                    [prefs setBool:YES forKey:@"requestedSnapshotAccess"];
-                    if (!CGPreflightScreenCaptureAccess()) CGRequestScreenCaptureAccess();
-                }
-                BOOL captureAllowed = CGPreflightScreenCaptureAccess();
-                os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot permission=%d enabled=%d",
-                            captureAllowed, bs_snapshot_animations_enabled());
+                // Only the explicit Snapshot Animations action may request access.
+                // Missing access falls back to regular window movement.
                 bs_sync_snapshot_menu_item();
 
             }

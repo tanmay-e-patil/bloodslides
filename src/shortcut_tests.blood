@@ -6,7 +6,7 @@ priv fn shortcut_test_state() -> AppState {
         eng: bloodslides.engine.new_engine(false), cfg: bloodslides.config.default_config(),
         trusted: true, hotkeys_count: 0, active_tab: Tab.Shortcuts, wake_fd: -1,
         session_dirty: false, status_msg: "", pending_rebalance: false, preview_active: false,
-        local_hour: 12, is_hex_theme: true, launch_at_login: false, trackpad_conflict: 0,
+        local_hour: 12, is_hex_theme: true, launch_at_login: false, trackpad_conflict: 0, update_label: "",
         show_letter_slides: false, expanded_app_letters: "",
     }
 }

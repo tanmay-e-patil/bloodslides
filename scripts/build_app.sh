@@ -2,14 +2,14 @@
 set -eu
 
 BLOOD="${BLOOD:-$HOME/.blood/bin/blood}"
-APP_DIR="bloodslides.app"
+APP_DIR="${STAGE_DIR:-.}/bloodslides.app"
 VERSION="${VERSION:-0.1.0}"
 
-"$BLOOD" build bloodslides.main --release --opt z --lto full -o ./bloodslides
+"$BLOOD" build bloodslides.main --release --opt z --lto full -o "${STAGE_DIR:-.}/bloodslides"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp ./bloodslides "$APP_DIR/Contents/MacOS/bloodslides"
+cp "${STAGE_DIR:-.}/bloodslides" "$APP_DIR/Contents/MacOS/bloodslides"
 if command -v afconvert >/dev/null 2>&1; then
     afconvert -f m4af -d aac -b 192000 assets/slide.wav "$APP_DIR/Contents/Resources/slide.m4a"
 else

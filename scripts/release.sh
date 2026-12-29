@@ -1,32 +1,53 @@
 #!/bin/sh
 set -eu
-
-# Build bloodslides-macos-arm64.dmg, sync docs/ metrics, and publish to GitHub Releases.
-# Usage:
-#   VERSION=0.1.0 sh scripts/release.sh
-#   VERSION=0.2.0 sh scripts/release.sh --draft
-
-VERSION="${VERSION:-0.1.0}"
-TAG="v${VERSION}"
-DMG_PATH="dist/bloodslides-macos-arm64.dmg"
-
-VERSION="$VERSION" sh scripts/build_dmg.sh
-
-if ! command -v gh >/dev/null 2>&1; then
-    echo "error: gh CLI not found; install GitHub CLI or upload $DMG_PATH manually to release $TAG" >&2
-    exit 1
+: "${VERSION:?Set VERSION to a stable version, e.g. 0.2.0}"
+printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || exit 1
+tag="v$VERSION"
+repo=tanmay-e-patil/bloodslides
+asset=bloodslides-macos-arm64.dmg
+LOCAL_ONLY=0
+case "${1:-}" in
+    --local) LOCAL_ONLY=1; SIGN_ID=- ;;
+    --draft|'')
+        SIGN_ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
+        : "${SIGN_ID:?Developer ID Application certificate required. Use --local to test.}"
+        : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to your notarytool Keychain profile}"
+        gh auth status
+        latest=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+        node -e 'const parse = v => v.replace(/^v/, "").split(".").map(Number);
+          const [a,b] = process.argv.slice(1).map(parse);
+          const i = a.findIndex((n,i) => n !== b[i]);
+          if (i < 0 || !(a[i] > b[i])) throw Error("Version must exceed latest release")' "$VERSION" "$latest"
+        ;;
+    *) echo "Usage: VERSION=x.y.z sh scripts/release.sh [--local|--draft]" >&2; exit 1 ;;
+esac
+sdk=$(sh scripts/sparkle.sh)
+account=com.bloodslides.app
+key=$("$sdk/bin/generate_keys" --account "$account" -p)
+[ "$key" = 'qmyY7Z7ymHzpHve/jjOh0F9VbtMgjCy1Z/NkhM9yrtY=' ] || { echo "Wrong Sparkle key" >&2; exit 1; }
+export LOCAL_ONLY SIGN_ID VERSION WITH_UPDATER=1 BLOODSLIDES_SIGN_IDENTITY="$SIGN_ID"
+sh scripts/build_dmg.sh
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "dist/$asset" "$tmp/"
+if [ -f "releases/$VERSION.html" ]; then
+    cp "releases/$VERSION.html" "$tmp/${asset%.dmg}.html"
 fi
-
-if gh release view "$TAG" >/dev/null 2>&1; then
-    gh release upload "$TAG" "$DMG_PATH" --clobber
-    echo "Updated asset on existing release $TAG"
+"$sdk/bin/generate_appcast" --account "$account" --maximum-deltas 0 --embed-release-notes \
+    --download-url-prefix "https://github.com/$repo/releases/download/$tag/" \
+    --link "https://github.com/$repo/releases/tag/$tag" "$tmp"
+"$sdk/bin/sign_update" --account "$account" --verify "$tmp/appcast.xml"
+sig=$(xmllint --xpath 'string(//enclosure/@*[local-name()="edSignature"])' "$tmp/appcast.xml")
+"$sdk/bin/sign_update" --account "$account" --verify "dist/$asset" "$sig"
+cp "$tmp/appcast.xml" dist/appcast.xml
+if [ "$LOCAL_ONLY" = 1 ]; then
+    echo "Local only. Verified dist/$asset and dist/appcast.xml"
+    exit 0
+fi
+if [ -f "releases/$VERSION.html" ]; then
+    set -- --notes-file "releases/$VERSION.html" "$@"
 else
-    gh release create "$TAG" "$DMG_PATH" \
-        --title "bloodslides ${VERSION}" \
-        --generate-notes \
-        "$@"
-    echo "Created release $TAG with $DMG_PATH"
+    set -- --generate-notes "$@"
 fi
-
-echo "Stable download URL:"
-echo "  https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg"
+gh release create "$tag" "dist/$asset" dist/appcast.xml dist/build-stats.json --repo "$repo" \
+    --target "$(git rev-parse HEAD)" --title "bloodslides $VERSION" "$@"

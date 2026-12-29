@@ -1,0 +1,50 @@
+name: Sync release website
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-site
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync published build into docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tmp=$(mktemp -d)
+          for attempt in 1 2 3; do
+            echo "Website sync attempt $attempt"
+            git fetch origin main
+            git reset --hard origin/main
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$tmp/latest.json"
+            tag=$(jq -r .tag_name "$tmp/latest.json")
+            if [[ -n "$EVENT_TAG" && "$tag" != "$EVENT_TAG" ]]; then
+              echo "Skipping release that is no longer latest"
+              exit 0
+            fi
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release download "$tag" -D "$tmp" --clobber -p build-stats.json -p appcast.xml -p bloodslides-macos-arm64.dmg
+            node scripts/update_build_stats.mjs "$tmp"
+            git add docs/index.html
+            git diff --cached --quiet && exit 0
+            git commit -m "Sync website with bloodslides $tag"
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$tag" ]] || continue
+            git push origin HEAD:main && exit 0
+          done
+          exit 1
