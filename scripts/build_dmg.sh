@@ -30,10 +30,11 @@ if [ -f scripts/build_web.sh ]; then
 fi
 
 # 4. Measure release footprint (decimal MB)
-bin_bytes=$(stat -f "%z" ./bloodslides)
+signed_bin=bloodslides.app/Contents/MacOS/bloodslides
+bin_bytes=$(stat -f "%z" "$signed_bin")
 dmg_bytes=$(stat -f "%z" "$DMG_PATH")
 app_bytes=$(find bloodslides.app -type f -exec stat -f "%z" {} + | awk '{s+=$1} END {print s}')
-libs_count=$(otool -L ./bloodslides | tail -n +2 | wc -l | tr -d ' ')
+libs_count=$(otool -L "$signed_bin" | tail -n +2 | wc -l | tr -d ' ')
 
 bundle_mb=$(awk -v b="$app_bytes" 'BEGIN { printf "%.2f", b / 1000000 }')
 binary_mb=$(awk -v b="$bin_bytes" 'BEGIN { printf "%.2f", b / 1000000 }')

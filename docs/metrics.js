@@ -9,15 +9,15 @@ export const release = {
   downloadDmg: "https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg",
 }
 
-// Measured from the arm64 release build of bloodslides on macOS 15 (decimal MB).
+// Measured from the arm64 release build of bloodslides for macOS 15+ (decimal MB).
 export const metrics = {
-  bundle: { value: 2.18, unit: "MB", digits: 2 },
-  binary: { value: 1.88, unit: "MB", digits: 2 },
-  dmg: { value: 1.58, unit: "MB", digits: 2 },
-  dmgShort: { value: 1.6, unit: "MB", digits: 1 },
-  libs: { value: 17, unit: "", digits: 0 },
+  bundle: { value: 1.73, unit: "MB", digits: 2 },
+  binary: { value: 1.43, unit: "MB", digits: 2 },
+  dmg: { value: 1.48, unit: "MB", digits: 2 },
+  dmgShort: { value: 1.5, unit: "MB", digits: 1 },
+  libs: { value: 21, unit: "", digits: 0 },
   deps: { value: 0, unit: "", digits: 0 },
-  workspaces: { value: 9, unit: "", digits: 0 },
+  workspaces: { value: 35, unit: "", digits: 0 },
 }
 
 const NB = "\u00a0"
@@ -48,8 +48,7 @@ export function bindMetrics(root = document, { warnDrift = true } = {}) {
   }
 }
 
-// Optionally refresh version and DMG size from the latest GitHub Release.
-// Silently keeps the baked-in values if offline, rate-limited, or before the first release.
+// Keep the measured build separate from the latest published installer.
 export async function syncLatestRelease(root = document) {
   if (typeof fetch !== "function") return
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null
@@ -61,20 +60,13 @@ export async function syncLatestRelease(root = document) {
     })
     if (!res.ok) return
     const data = await res.json()
-    let updated = false
-    if (typeof data.tag_name === "string" && data.tag_name) {
-      release.version = data.tag_name.replace(/^v/, "")
-      updated = true
-    }
-    const assets = Array.isArray(data.assets) ? data.assets : []
-    const dmgAsset = assets.find((a) => a.name === release.assetName) || assets.find((a) => /\.dmg$/i.test(a.name || ""))
-    if (dmgAsset && typeof dmgAsset.size === "number" && dmgAsset.size > 0) {
-      const mb = dmgAsset.size / 1_000_000
-      metrics.dmg.value = mb
-      metrics.dmgShort.value = mb
-      updated = true
-    }
-    if (updated) bindMetrics(root, { warnDrift: false })
+    const dmg = data.assets?.find(asset => asset.name === release.assetName)
+    if (!dmg || !Number.isFinite(dmg.size) || dmg.size <= 0) return
+    const link = root.querySelector("[data-download]")
+    link.href = release.downloadDmg
+    link.querySelector(".size").textContent = formatMetric({ ...metrics.dmgShort, value: dmg.size / 1_000_000 })
+    root.querySelector("[data-source]").hidden = true
+    link.hidden = false
   } catch {
     // Keep baked-in static metrics.
   } finally {
@@ -165,19 +157,4 @@ export function bindCopyButtons() {
       if (target) copyTarget(button, target)
     })
   }
-}
-
-export function bindBuildToggle() {
-  const toggle = document.querySelector("[data-toggle-build]")
-  const box = document.querySelector("[data-build-cmd]")
-  if (!toggle || !box) return
-  toggle.addEventListener("click", (e) => {
-    e.preventDefault()
-    const willOpen = box.hidden
-    box.hidden = !willOpen
-    toggle.setAttribute("aria-expanded", String(willOpen))
-    if (willOpen) {
-      box.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
-    }
-  })
 }
