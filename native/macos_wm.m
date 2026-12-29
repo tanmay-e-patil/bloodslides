@@ -379,7 +379,7 @@ static NSPanel *g_hud_panel = nil;
 static BSHudView *g_hud_view = nil;
 
 
-@interface BSMenuTarget : NSObject <NSMenuDelegate>
+@interface BSMenuTarget : NSObject <NSMenuDelegate, NSMenuItemValidation>
 @end
 
 static void bs_push_hotkey_event(int32_t code);
@@ -387,6 +387,7 @@ static void bs_clear_snapshot(void);
 static void bs_warm_shareable_content(void);
 void bs_restore_all_parked(void);
 
+static BOOL g_paused = NO;
 static NSMenuItem *g_snapshot_menu_item = nil;
 static NSMenuItem *g_theme_menu_items[3] = { nil, nil, nil };
 
@@ -436,6 +437,22 @@ void bs_raise_controls_window(void) {
 }
 
 @implementation BSMenuTarget
+
+- (void)onToggleManagement:(id)sender {
+    (void)sender;
+    bs_push_hotkey_event(307);
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    SEL action = item.action;
+    if (action == @selector(onToggleManagement:)) {
+        item.title = g_paused ? @"Enable bloodslides" : @"Disable bloodslides";
+    }
+    return !g_paused || (action != @selector(onSelectWorkspace:) &&
+                         action != @selector(onToggleLayout:) &&
+                         action != @selector(onSyncLayout:) &&
+                         action != @selector(onRestoreAll:));
+}
 
 - (void)onSelectWorkspace:(NSMenuItem *)sender {
     int32_t ws = (int32_t)sender.tag;
@@ -2380,7 +2397,7 @@ int32_t bs_register_hotkeys(void) {
                         bs_stop_launch_probe();
                     }
                 }
-                if (bs_is_own_app(app) ||
+                if (g_paused || bs_is_own_app(app) ||
                     app.activationPolicy != NSApplicationActivationPolicyRegular) return;
                 if ([note.name isEqual:NSWorkspaceWillLaunchApplicationNotification] ||
                     [note.name isEqual:NSWorkspaceDidLaunchApplicationNotification] ||
@@ -2426,6 +2443,21 @@ int32_t bs_poll_hotkey(void) {
     }
     pthread_mutex_unlock(&g_queue_lock);
     return code;
+}
+
+void bs_set_paused(int32_t paused) {
+    g_paused = paused != 0;
+    if (g_paused) {
+        bs_stop_event_tap();
+        bs_set_trackpad_swipe_enabled(0);
+        bs_stop_launch_probe();
+        g_launch_pid = 0;
+        g_preview_available = false;
+        bs_restore_all_parked();
+        bs_unobserve_all();
+    }
+    g_status_item.button.title = g_paused ? @" Off" :
+        [NSString stringWithFormat:@" %@", bs_slide_label(g_last_menubar_ws)];
 }
 
 void bs_unregister_hotkeys(void) {
@@ -2645,6 +2677,11 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
 
                 [menu addItem:[NSMenuItem separatorItem]];
 
+                NSMenuItem *toggle = [[NSMenuItem alloc] initWithTitle:@"Disable bloodslides"
+                    action:@selector(onToggleManagement:) keyEquivalent:@""];
+                toggle.target = g_menu_target;
+                [menu addItem:toggle];
+
                 NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit bloodslides" action:@selector(onQuitApp:) keyEquivalent:@"q"];
                 quitItem.target = g_menu_target;
                 [menu addItem:quitItem];
@@ -2680,7 +2717,7 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
             }
 
             if (g_status_item.button != nil) {
-                g_status_item.button.title = [NSString stringWithFormat:@" %@", bs_slide_label(active_ws)];
+                g_status_item.button.title = g_paused ? @" Off" : [NSString stringWithFormat:@" %@", bs_slide_label(active_ws)];
             }
 
             NSMenu *menu = g_status_item.menu;

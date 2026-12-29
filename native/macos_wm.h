@@ -53,6 +53,7 @@ void bs_set_trackpad_swipe_enabled(int32_t enabled);
 int32_t bs_trackpad_conflict_state(void);
 void bs_open_trackpad_settings(void);
 int32_t bs_poll_hotkey(void);
+void bs_set_paused(int32_t paused);
 void bs_unregister_hotkeys(void);
 
 // Floating Hex-style workspace switch HUD
