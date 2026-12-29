@@ -284,6 +284,18 @@
     }
 
     /* Interactive Workspace Deck (mirrors Blood Hex studio rack) */
+    .demo-video {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+    }
+
+    .playground { margin: 14px 0 32px; }
+    .playground summary { font-size: 14px; }
+    .playground .rack { margin-top: 12px; }
+
     .rack {
       border: 1px solid var(--line);
       border-radius: 14px;
@@ -867,48 +879,58 @@
         </div>
       </section>
 
-      <section class="rack" data-stage tabindex="0" aria-label="Interactive virtual workspace preview">
-        <div class="rack-head">
-          <h2>Try it here</h2>
-          <div class="legend">
-            <span><i class="dot tiled"></i>Swipe or pick a slide</span>
-            <span><i class="dot active"></i>Focused window</span>
-          </div>
-        </div>
+      <video class="demo-video" controls playsinline preload="metadata"
+             width="1600" height="900" poster="bloodslides-demo.jpg"
+             aria-label="Switching between three slides with keyboard shortcuts and slide sounds">
+        <source src="bloodslides-demo.mp4" type="video/mp4">
+        <a href="bloodslides-demo.mp4">Watch the slide demo with sound</a>
+      </video>
 
-        <div class="stage-shell">
-          <div class="stage-menubar">
-            <div class="mb-left">
-              <span class="mb-pill" data-status-ws>1</span>
-              <span class="mb-app" data-status-app>Ghostty</span>
-            </div>
-            <div class="mb-right">
-              <span class="mb-engine" data-status-engine hidden>Blood WASM</span>
-              <span class="mb-layout" data-status-layout>Monocle</span>
+      <details class="playground">
+        <summary>Try the interactive demo</summary>
+        <section class="rack" data-stage tabindex="0" aria-label="Interactive virtual workspace preview">
+          <div class="rack-head">
+            <h2>Slides</h2>
+            <div class="legend">
+              <span><i class="dot tiled"></i>Swipe or pick a slide</span>
+              <span><i class="dot active"></i>Focused window</span>
             </div>
           </div>
 
-          <div class="stage-viewport" data-stage-viewport>
-            <div class="stage-track" data-stage-track></div>
+          <div class="stage-shell">
+            <div class="stage-menubar">
+              <div class="mb-left">
+                <span class="mb-pill" data-status-ws>1</span>
+                <span class="mb-app" data-status-app>Ghostty</span>
+              </div>
+              <div class="mb-right">
+                <span class="mb-engine" data-status-engine hidden>Blood WASM</span>
+                <span class="mb-layout" data-status-layout>Monocle</span>
+              </div>
+            </div>
+
+            <div class="stage-viewport" data-stage-viewport>
+              <div class="stage-track" data-stage-track></div>
+            </div>
+
+            <div class="stage-controls">
+              <div class="ws-switcher" role="group" aria-label="Switch workspace">
+                <button type="button" class="ctrl-btn is-active" data-ws-btn="0" aria-pressed="true">1</button>
+                <button type="button" class="ctrl-btn" data-ws-btn="1" aria-pressed="false">2</button>
+                <button type="button" class="ctrl-btn" data-ws-btn="2" aria-pressed="false">3</button>
+                <button type="button" class="ctrl-btn" data-ws-btn="3" aria-pressed="false">4</button>
+              </div>
+              <div class="ws-actions" role="group" aria-label="Workspace actions">
+                <button type="button" class="ctrl-btn" data-action-layout>Layout <kbd>M</kbd></button>
+                <button type="button" class="ctrl-btn" data-action-cycle>Next <kbd>J</kbd></button>
+                <button type="button" class="ctrl-btn" data-action-float aria-pressed="false">Float <kbd>F</kbd></button>
+              </div>
+            </div>
           </div>
 
-          <div class="stage-controls">
-            <div class="ws-switcher" role="group" aria-label="Switch workspace">
-              <button type="button" class="ctrl-btn is-active" data-ws-btn="0" aria-pressed="true">1</button>
-              <button type="button" class="ctrl-btn" data-ws-btn="1" aria-pressed="false">2</button>
-              <button type="button" class="ctrl-btn" data-ws-btn="2" aria-pressed="false">3</button>
-              <button type="button" class="ctrl-btn" data-ws-btn="3" aria-pressed="false">4</button>
-            </div>
-            <div class="ws-actions" role="group" aria-label="Workspace actions">
-              <button type="button" class="ctrl-btn" data-action-layout>Layout <kbd>M</kbd></button>
-              <button type="button" class="ctrl-btn" data-action-cycle>Next <kbd>J</kbd></button>
-              <button type="button" class="ctrl-btn" data-action-float aria-pressed="false">Float <kbd>F</kbd></button>
-            </div>
-          </div>
-        </div>
-
-        <div class="sr-only" role="status" aria-live="polite" data-stage-live></div>
-      </section>
+          <div class="sr-only" role="status" aria-live="polite" data-stage-live></div>
+        </section>
+      </details>
 
       <section class="card platforms" id="setup" aria-labelledby="setup-title">
         <h2 id="setup-title">Getting started</h2>
