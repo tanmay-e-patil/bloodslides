@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>bloodslides | Virtual workspaces for macOS</title>
-  <meta name="description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Try bloodslides in your browser.">
+  <meta name="description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Watch the macOS walkthrough.">
   <meta name="theme-color" content="#0a0a0b">
   <meta property="og:title" content="bloodslides | Virtual workspaces for macOS">
-  <meta property="og:description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Try bloodslides in your browser.">
+  <meta property="og:description" content="Group Mac windows into workspaces and switch between them with a shortcut or a three-finger swipe. Watch the macOS walkthrough.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="bloodslides">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -15,14 +15,12 @@
     :root {
       --bg: #0a0a0b;
       --surface: #111113;
-      --surface-2: #16161a;
       --line: rgba(255, 255, 255, 0.08);
       --line-strong: rgba(255, 255, 255, 0.15);
       --ink: #f4f4f5;
       --ink-2: #a1a1aa;
       --ink-3: #71717a;
       --accent: #e5394b;
-      --accent-soft: rgba(229, 57, 75, 0.14);
       --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
     }
@@ -377,340 +375,81 @@
       }
     }
 
-    .rack {
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      background: #0b0b0d;
-      padding: 20px 20px 18px;
-    }
-
-    .rack-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .legend {
-      display: inline-flex;
-      align-items: center;
-      gap: 14px;
-      font-size: 12px;
-      color: var(--ink-3);
-    }
-
-    .legend span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      display: inline-block;
-    }
-
-    .dot.tiled { background: rgba(176, 185, 198, 0.42); }
-    .dot.active { background: var(--accent); }
-
-    /* Mock macOS workspace viewport */
-    .stage-shell {
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background:
-        radial-gradient(120% 90% at 50% 0%, rgba(229, 57, 75, 0.08), transparent 60%),
-        #08080a;
-      overflow: hidden;
-    }
-
-    .stage-menubar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      height: 28px;
-      padding: 0 11px;
-      border-bottom: 1px solid var(--line);
-      background: rgba(17, 17, 19, 0.85);
-      font-size: 11.5px;
-      color: var(--ink-2);
-    }
-
-    .mb-left, .mb-right {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .mb-pill {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--ink);
-      background: var(--accent-soft);
-      border: 1px solid rgba(229, 57, 75, 0.4);
-      border-radius: 5px;
-      padding: 0 6px;
-      line-height: 1.5;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .mb-app {
-      color: var(--ink);
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .mb-layout {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--ink-3);
-    }
-
-    .mb-engine {
-      font-family: var(--mono);
-      font-size: 10px;
-      color: var(--accent);
-      border: 1px solid rgba(229, 57, 75, 0.32);
-      border-radius: 999px;
-      padding: 0 6px;
-      line-height: 1.5;
-    }
-
-    .mb-engine[hidden] { display: none; }
-
-    .stage-viewport {
-      position: relative;
-      height: 224px;
-      overflow: hidden;
-      touch-action: pan-y;
-      cursor: grab;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    .stage-viewport:active { cursor: grabbing; }
-
-    .stage-track {
-      display: flex;
-      height: 100%;
-      will-change: transform;
-    }
-
-    .ws-slide {
-      flex: 0 0 100%;
-      width: 100%;
-      height: 100%;
-      position: relative;
-    }
-
-    .ws-canvas {
-      position: relative;
-      width: 100%;
-      height: 100%;
-    }
-
-    .mock-win {
-      position: absolute;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      min-height: 0;
-      border-radius: 8px;
-      border: 1px solid var(--line-strong);
+    /* Release sizes share a zero baseline. Counts stay outside the plot. */
+    .build-chart {
+      --label: 96px;
+      --value: 76px;
+      margin: 22px 0 8px;
+      padding: 20px 22px;
       background: var(--surface);
-      overflow: hidden;
-      transition:
-        left 200ms cubic-bezier(0.22, 1, 0.36, 1),
-        top 200ms cubic-bezier(0.22, 1, 0.36, 1),
-        width 200ms cubic-bezier(0.22, 1, 0.36, 1),
-        height 200ms cubic-bezier(0.22, 1, 0.36, 1),
-        border-color 160ms ease,
-        box-shadow 160ms ease,
-        opacity 160ms ease;
-    }
-
-    .mock-win.is-back {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .mock-win.is-focused {
-      border-color: rgba(229, 57, 75, 0.58);
-      box-shadow: 0 0 0 1px rgba(229, 57, 75, 0.16), 0 10px 26px rgba(0, 0, 0, 0.45);
-      z-index: 2;
-    }
-
-    .mock-win.is-floating {
-      z-index: 4;
-      background: #151519;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(229, 57, 75, 0.25);
-    }
-
-    .mock-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 26px;
-      padding: 0 10px;
-      border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.02);
-      flex: none;
-    }
-
-    .mock-dots {
-      display: inline-flex;
-      gap: 5px;
-      flex: none;
-    }
-
-    .mock-dots i {
-      width: 6px;
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.16);
-      display: block;
-    }
-
-    .mock-win.is-focused .mock-dots i:first-child {
-      background: var(--accent);
-    }
-
-    .mock-title {
-      font-size: 11px;
+      border: 1px solid var(--line-strong);
+      border-radius: 14px;
       color: var(--ink-2);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-width: 0;
+      font-size: 13px;
     }
 
-    .mock-badge {
-      margin-left: auto;
-      font-family: var(--mono);
-      font-size: 10px;
-      color: var(--ink-3);
-      flex: none;
-    }
-
-    .mock-body {
-      padding: 10px 12px;
-      font-family: var(--mono);
-      font-size: 11px;
-      line-height: 1.6;
-      color: var(--ink-2);
-      overflow: hidden;
-    }
-
-    .mock-line {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .mock-line:first-child { color: var(--ink); }
-
-    /* Interactive control bar */
-    .stage-controls {
+    .build-chart figcaption, .build-chart footer {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px 12px;
-      padding: 9px 11px;
-      border-top: 1px solid var(--line);
-      background: rgba(17, 17, 19, 0.72);
+      flex-wrap: wrap;
+      gap: 6px 12px;
     }
 
-    .ws-switcher, .ws-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .ctrl-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      min-block-size: 26px;
-      min-inline-size: 26px;
-      justify-content: center;
-      padding: 2px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.02);
-      color: var(--ink-2);
-      font-family: var(--sans);
-      font-size: 11.5px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
-    }
-
-    .ctrl-btn:hover {
-      color: var(--ink);
-      border-color: var(--line-strong);
-    }
-
-    .ctrl-btn.is-active {
-      color: var(--ink);
-      background: var(--accent-soft);
-      border-color: rgba(229, 57, 75, 0.55);
-    }
-
-    .ctrl-btn kbd {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--ink-3);
-    }
-
-    .ctrl-btn.is-active kbd { color: var(--ink); }
-
-    /* 4-column footprint strip inside rack */
-    .metrics-strip {
+    .build-chart h2 { font-size: 16px; }
+    .build-chart dl { margin: 20px 0 0; }
+    .build-chart dl > div {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
-      margin-top: 14px;
+      grid-template-columns: var(--label) 1fr;
+      align-items: center;
     }
 
-    .metric-cell {
-      padding: 11px 12px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.018);
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      text-align: center;
-    }
-
-    .metric-val {
-      font-family: var(--mono);
-      font-size: 16px;
-      font-weight: 600;
+    .build-chart dd {
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr var(--value);
+      align-items: center;
+      text-align: right;
       color: var(--ink);
       font-variant-numeric: tabular-nums;
-      line-height: 1.25;
-      margin-bottom: 3px;
     }
 
-    .metric-val .accent { color: var(--accent); }
+    .bar-track {
+      padding: 8px 0;
+      background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 25% 100%;
+      border-right: 1px solid var(--line);
+    }
 
-    .metric-label {
+    .bar-track::before {
+      content: "";
+      display: block;
+      height: 20px;
+      width: calc(100% * var(--mb) / var(--scale));
+      background: var(--bar-color, var(--accent));
+      border-radius: 0 5px 5px 0;
+    }
+
+    .chart-axis {
+      display: flex;
+      justify-content: space-between;
+      margin: 5px var(--value) 0 var(--label);
+      font: 11px var(--mono);
+    }
+
+    .chart-axis span { width: 0; display: flex; justify-content: center; }
+    .build-chart footer {
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      color: var(--ink-2);
       font-size: 12px;
-      font-weight: 500;
-      color: var(--ink);
-      line-height: 1.25;
     }
 
-    .metric-sub {
-      font-size: 11.5px;
-      color: var(--ink-3);
-      margin-top: 1px;
+    @media (max-width: 480px) {
+      .build-chart { --label: 78px; --value: 62px; padding: 15px 12px; font-size: 12px; }
+      .build-chart h2 { font-size: 15px; }
+      .chart-axis span:nth-child(even) { display: none; }
+      .bar-track { background-size: 50% 100%; }
     }
 
     /* Section headings */
@@ -824,7 +563,6 @@
     }
 
     .footnotes { overflow-wrap: anywhere; }
-    .footnotes .metrics-strip { margin-bottom: 14px; }
     .footnotes p {
       margin: 0 0 10px;
       font-size: 13px;
@@ -855,16 +593,13 @@
     .footer-links .sep { color: rgba(255, 255, 255, 0.16); }
 
     @media (prefers-reduced-motion: reduce) {
-      .stage-track, .mock-win, .tip, .ctrl-btn, .copy-button { transition: none; }
+      .tip, .copy-button { transition: none; }
     }
 
     @media (max-width: 640px) {
       body { padding: 0 16px; }
       .wrap { padding: 24px 0 44px; }
       header { padding-bottom: 32px; }
-      .rack { padding: 16px 14px 14px; }
-      .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .stage-viewport { height: 210px; }
       .platform-list li { grid-template-columns: 1fr; gap: 3px; }
     }
   </style>
@@ -922,53 +657,38 @@
         <button type="button" data-start="16.1"><time datetime="PT16.1S">0:16</time>Auto themes</button>
       </div>
 
+      <figure class="build-chart" style="--scale: 2" aria-labelledby="chart-title">
+        <figcaption>
+          <h2 id="chart-title">Build sizes</h2>
+          <span>Apple silicon · v<span data-n="version">0.1.0</span></span>
+        </figcaption>
+        <dl>
+          <div>
+            <dt>App bundle</dt>
+            <dd><span aria-hidden="true" class="bar-track" data-bar="bundle" style="--mb: 1.73"></span>
+              <span data-n="bundle">1.73&nbsp;MB</span></dd>
+          </div>
+          <div>
+            <dt>DMG</dt>
+            <dd><span aria-hidden="true" class="bar-track" data-bar="dmg" style="--mb: 1.48; --bar-color: #fb7185"></span>
+              <span data-n="dmg">1.48&nbsp;MB</span></dd>
+          </div>
+          <div>
+            <dt>Main binary</dt>
+            <dd><span aria-hidden="true" class="bar-track" data-bar="binary" style="--mb: 1.43; --bar-color: #fda4af"></span>
+              <span data-n="binary">1.43&nbsp;MB</span></dd>
+          </div>
+        </dl>
+        <div class="chart-axis" aria-hidden="true">
+          <span>0</span><span>0.5</span><span>1</span><span>1.5</span><span>2</span>
+        </div>
+        <footer>
+          <span><span data-n="libs">21</span> system libraries</span>
+          <span>No external runtime dependencies</span>
+        </footer>
+      </figure>
+
       <div class="accordion">
-        <details>
-          <summary>Try the interactive demo</summary>
-          <section class="rack" data-stage tabindex="0" aria-label="Interactive virtual workspace preview">
-            <div class="rack-head">
-              <h2>Slides</h2>
-              <div class="legend">
-                <span><i class="dot tiled"></i>Swipe or pick a slide</span>
-                <span><i class="dot active"></i>Focused window</span>
-              </div>
-            </div>
-
-            <div class="stage-shell">
-              <div class="stage-menubar">
-                <div class="mb-left">
-                  <span class="mb-pill" data-status-ws>1</span>
-                  <span class="mb-app" data-status-app>Ghostty</span>
-                </div>
-                <div class="mb-right">
-                  <span class="mb-engine" data-status-engine hidden>Blood WASM</span>
-                  <span class="mb-layout" data-status-layout>Monocle</span>
-                </div>
-              </div>
-
-              <div class="stage-viewport" data-stage-viewport>
-                <div class="stage-track" data-stage-track></div>
-              </div>
-
-              <div class="stage-controls">
-                <div class="ws-switcher" role="group" aria-label="Switch workspace">
-                  <button type="button" class="ctrl-btn is-active" data-ws-btn="0" aria-pressed="true">1</button>
-                  <button type="button" class="ctrl-btn" data-ws-btn="1" aria-pressed="false">2</button>
-                  <button type="button" class="ctrl-btn" data-ws-btn="2" aria-pressed="false">3</button>
-                  <button type="button" class="ctrl-btn" data-ws-btn="3" aria-pressed="false">4</button>
-                </div>
-                <div class="ws-actions" role="group" aria-label="Workspace actions">
-                  <button type="button" class="ctrl-btn" data-action-layout>Layout <kbd>M</kbd></button>
-                  <button type="button" class="ctrl-btn" data-action-cycle>Next <kbd>J</kbd></button>
-                  <button type="button" class="ctrl-btn" data-action-float aria-pressed="false">Float <kbd>F</kbd></button>
-                </div>
-              </div>
-            </div>
-
-            <div class="sr-only" role="status" aria-live="polite" data-stage-live></div>
-          </section>
-        </details>
-
         <details id="setup">
           <summary>Getting started</summary>
           <ul class="platform-list">
@@ -1038,29 +758,6 @@
           <summary>Configuration and build details</summary>
           <p>Assign apps to slides, set floating rules, adjust margins and gaps, or use full-bleed mode. You can also schedule the Blood and Clean themes. bloodslides saves these settings in <code class="inline">~/.config/bloodslides/config.json</code>.</p>
           <p>Inspired by AeroSpace, bloodslides uses a split layout by default. It tracks window events, uses Metal for its controls and ScreenCaptureKit for transitions, and reads trackpad gestures through MultitouchSupport.</p>
-          <div class="metrics-strip">
-            <div class="metric-cell">
-              <div class="metric-val" data-n="bundle">1.73&nbsp;MB</div>
-              <div class="metric-label">App bundle</div>
-              <div class="metric-sub">bloodslides.app</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-val" data-n="binary">1.43&nbsp;MB</div>
-              <div class="metric-label">Main binary</div>
-              <div class="metric-sub">arm64 Mach-O</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-val" data-n="dmg">1.48&nbsp;MB</div>
-              <div class="metric-label">DMG</div>
-              <div class="metric-sub">compressed</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-val"><span class="accent" data-n="libs">21</span></div>
-              <div class="metric-label">System libraries</div>
-              <div class="metric-sub">No external dependencies</div>
-            </div>
-          </div>
-          <p>Measured in decimal MB from the signed Apple silicon build of bloodslides <span data-n="version">0.1.0</span>.</p>
         </details>
 
         <details id="build">
@@ -1099,14 +796,11 @@
   </div>
 
   <script type="module">
-    import { bindCopyButtons, bindMetrics } from "./metrics.js"
-    import { initStage } from "./stage.js?v=3"
-    bindMetrics()
+    import { bindCopyButtons } from "./copy.js"
     document.querySelector("[data-source]").addEventListener("click", () => {
       document.getElementById("build").open = true
     })
     bindCopyButtons()
-    initStage()
 
     const video = document.querySelector(".demo-video")
     const chapters = document.querySelector(".chapters")
