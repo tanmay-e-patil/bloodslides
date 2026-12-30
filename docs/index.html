@@ -524,8 +524,6 @@
     /* Native disclosures keep the controls usable without JavaScript. */
     .accordion { margin-top: 16px; }
 
-    .accordion > details { border-bottom: 1px solid var(--line); }
-
     .accordion summary {
       display: flex;
       align-items: center;
@@ -538,11 +536,10 @@
       color: var(--ink);
       cursor: pointer;
       list-style: none;
-      text-underline-offset: 4px;
     }
 
     .accordion summary::-webkit-details-marker { display: none; }
-    .accordion summary:hover { text-decoration: underline; }
+    .accordion summary:hover { color: #ff94a1; }
     .accordion summary:focus-visible {
       border-radius: 4px;
       outline: 2px solid var(--accent);
@@ -791,19 +788,60 @@
     kbd:not(:last-child) { color: #d4bdff; background: #281f38; border-color: #493960; }
 
     .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .themes figure { padding-bottom: 10px; }
+    /* Match make_hex_styles in src/bloodslides.blood. */
+    .themes .blood {
+      --tint: #ff646f;
+      --canvas: #0f0c0e;
+      --sidebar: #151013;
+      --primary: #f9f4f5;
+      --secondary: #b7a9ad;
+      --edge: #332a2e;
+      --selected: #38171e;
+      --selected-edge: #722430;
+      --pill: #201a1d;
+      --active: var(--selected);
+      --active-edge: var(--selected-edge);
+      --active-text: var(--primary);
+      --row: #211b1e;
+      --row-edge: #372d31;
+      --focus: var(--selected);
+      --focus-edge: var(--selected-edge);
+    }
+    .themes .clean {
+      --tint: #f0f2f6;
+      --canvas: #0b0c0f;
+      --sidebar: #101115;
+      --primary: #f0f2f6;
+      --secondary: #989eac;
+      --edge: #23262e;
+      --selected: #1f222a;
+      --selected-edge: #343844;
+      --pill: #181a20;
+      --active: #eceff6;
+      --active-edge: var(--active);
+      --active-text: #0c0d11;
+      --row: #191b21;
+      --row-edge: #22252d;
+      --focus: #20232c;
+      --focus-edge: #4a5060;
+    }
+    .themes figure {
+      padding-bottom: 10px;
+      background: var(--row);
+      border-color: var(--selected-edge);
+    }
     .themes figcaption { text-align: center; margin-top: 10px; }
     .sample {
       display: grid;
       grid-template-columns: 36% 1fr;
-      background: var(--surface);
-      border: 1px solid var(--line);
+      background: var(--canvas);
+      border: 1px solid var(--edge);
       border-radius: 10px;
       overflow: hidden;
       box-shadow: 0 8px 22px #0002;
       font-size: 11px;
     }
-    .rail { padding: 10px; color: var(--ink-2); border-right: 1px solid var(--line); background: #0003; }
+    .rail { padding: 10px; color: var(--secondary); border-right: 1px solid var(--edge); background: var(--sidebar); }
     .lights {
       display: block;
       width: 9px;
@@ -815,22 +853,21 @@
     }
     .rail .lights { margin-bottom: 12px; }
     .rail > :not(.lights) { display: block; padding: 4px; font-size: 10px; }
-    .rail strong { color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, transparent); border-radius: 4px; }
-    .pane { padding: 12px; color: var(--ink); font-weight: 600; }
-    .pane::before { content: "+"; float: right; color: var(--tint); }
+    .rail strong { color: var(--primary); background: var(--selected); border: 1px solid var(--selected-edge); border-radius: 4px; }
+    .pane { padding: 12px; color: var(--primary); font-weight: 600; }
+    .pane::before { content: "Sync"; float: right; color: var(--secondary); font-size: 10px; }
     .nums, .tiles { display: flex; gap: 5px; margin-top: 9px; }
-    .nums span { padding: 4px 7px; background: #242429; font: 10px var(--mono); border-radius: 4px; }
-    .nums span:nth-child(2) { background: var(--tint); color: var(--bg); }
+    .nums span { padding: 4px 7px; background: var(--pill); color: var(--secondary); border: 1px solid var(--edge); font: 10px var(--mono); border-radius: 4px; }
+    .nums span:nth-child(2) { background: var(--active); color: var(--active-text); border-color: var(--active-edge); }
     .tiles::before, .tiles::after {
       content: "";
       flex: 1;
       height: 38px;
-      border: 1px solid var(--tint);
-      background: color-mix(in srgb, var(--tint) 22%, transparent);
-      opacity: .8;
+      border: 1px solid var(--row-edge);
+      background: var(--row);
       border-radius: 4px;
     }
-    .tiles::before { flex: 1.65; }
+    .tiles::before { flex: 1.65; background: var(--focus); border-color: var(--focus-edge); }
     .terminal-bar { padding: 9px 14px; font: 12px var(--mono); color: var(--ink-2); border-bottom: 1px solid var(--line); }
     .terminal-bar .lights { margin-right: 58px; }
     .command { padding: 18px 15px; font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
@@ -1071,7 +1108,7 @@
       <section class="guide" aria-labelledby="appearance-title">
         <h2 id="appearance-title">Appearance</h2>
         <div class="themes">
-          <figure class="tint coral">
+          <figure class="tint blood">
             <div class="sample" aria-hidden="true">
               <div class="rail"><span class="lights"></span><strong>Slides</strong><span>Layout &amp; gaps</span><span>App rules</span></div>
               <div class="pane">Slides
@@ -1081,7 +1118,7 @@
             </div>
             <figcaption>Blood</figcaption>
           </figure>
-          <figure class="tint sky">
+          <figure class="tint clean">
             <div class="sample" aria-hidden="true">
               <div class="rail"><span class="lights"></span><strong>Slides</strong><span>Layout &amp; gaps</span><span>App rules</span></div>
               <div class="pane">Slides
