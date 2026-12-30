@@ -2,9 +2,9 @@
 
 # bloodslides
 
-[![Latest release](https://img.shields.io/github/v/release/tanmay-e-patil/bloodslides)](https://github.com/tanmay-e-patil/bloodslides/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/tanmay-e-patil/bloodslides)](https://github.com/tanmay-e-patil/bloodslides/releases/latest) [![Written in Blood](https://img.shields.io/badge/written%20in-Blood-8b0000)](https://blood-lang.org)
 
-Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later. Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
+Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later, written in **[Blood](https://blood-lang.org)**. Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
 
 **[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg)** · [Website](https://bloodslides.tanmayep.dev) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
 
@@ -59,6 +59,10 @@ Connect external trackpads before launching Bloodslides. Gestures depend on the 
 If you’re using 0.1.0, quit Bloodslides and replace it with the [latest download](https://github.com/tanmay-e-patil/bloodslides/releases/latest). Starting with 0.2.0, release builds check hourly and download updates in the background. Choose **Restart to Update** when ready or let the update install when you quit.
 
 Use **Check for Updates…** to check manually. Turn off **Automatically Check for Updates** in the menu bar to stop scheduled checks.
+
+## Built with Blood
+
+Bloodslides is written in **[Blood](https://blood-lang.org)** — the workspace engine, configuration, and settings UI are implemented in Blood (with Blood’s `ui` package), paired with Objective-C FFI bindings for macOS system APIs.
 
 ## Build from source
 
