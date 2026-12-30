@@ -40,6 +40,8 @@ assert.equal(html.includes("data-signing"), !s.notarized)
 assert.equal(html.split('data-n="version">' + s.version + '<').length, 4)
 assert(html.includes('/download/v' + s.version + '/bloodslides-macos-arm64.dmg"'))
 assert(html.includes('/tag/v' + s.version + '"'))
+assert(html.includes('"softwareVersion": "' + s.version + '"'))
+assert(html.includes('"fileSize": "' + (s.dmgBytes / 1e6).toFixed(2) + 'MB"'))
 assert(html.includes('data-n="libs">' + s.libraries + '<'))
 for (const key of ["bundle", "binary", "dmg"]) {
   const size = (s[key + "Bytes"] / 1e6).toFixed(2)

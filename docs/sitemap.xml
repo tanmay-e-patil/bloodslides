@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://bloodslides.tanmayep.dev/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://bloodslides.tanmayep.dev/bloodslides-demo.jpg</image:loc>
+      <image:title>Bloodslides macOS virtual workspaces and Liquid Glass HUD</image:title>
+      <image:caption>Bloodslides showing slide 2 selected in the Liquid Glass HUD on macOS</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://bloodslides.tanmayep.dev/og-image.jpg</image:loc>
+      <image:title>bloodslides — Virtual workspaces and window manager for macOS</image:title>
+    </image:image>
+    <video:video>
+      <video:thumbnail_loc>https://bloodslides.tanmayep.dev/bloodslides-title.jpg</video:thumbnail_loc>
+      <video:title>bloodslides 0.2.0 Demo — Virtual Workspaces for macOS</video:title>
+      <video:description>Switch macOS virtual workspaces with keyboard shortcuts or three-finger trackpad swipes, move windows between slides, pause window management, and configure snapshot transitions and automatic updates.</video:description>
+      <video:content_loc>https://bloodslides.tanmayep.dev/bloodslides-demo.mp4</video:content_loc>
+      <video:duration>28</video:duration>
+      <video:publication_date>2026-12-29</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
+  </url>
+</urlset>

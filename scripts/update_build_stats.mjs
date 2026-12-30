@@ -64,4 +64,11 @@ for (const [key, value] of Object.entries(sizes)) {
 }
 const ticks = Array.from({ length: 5 }, (_, i) => `<span>${i * step}</span>`).join("")
 replace(/(<div class="chart-axis" aria-hidden="true">\s*)[^\n]+/, ticks)
+
+// Keep SoftwareApplication JSON-LD metadata aligned with the published release.
+replace(/("softwareVersion": ")[^"]+"/, version + '"')
+replace(/("fileSize": ")[^"]+"/, sizes.dmg + 'MB"')
+replace(/("downloadUrl": ")[^"]+"/, download + '"')
+replace(/("releaseNotes": ")[^"]+"/, root + '/tag/' + tag + '"')
+
 writeFileSync(path, html)

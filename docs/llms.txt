@@ -1,0 +1,44 @@
+# bloodslides
+
+> A free, native menu bar window manager and virtual workspace switcher for Apple silicon Macs running macOS 15 or later, written in Blood.
+
+bloodslides groups macOS windows into virtual workspaces called slides and switches between them instantly with keyboard shortcuts or three-finger trackpad swipes—without macOS Spaces animations or external runtime dependencies.
+
+## Key Links
+
+- Website: https://bloodslides.tanmayep.dev/
+- GitHub Repository: https://github.com/tanmay-e-patil/bloodslides
+- Latest Release & Release Notes: https://github.com/tanmay-e-patil/bloodslides/releases/latest
+- Direct macOS Download (Apple silicon DMG): https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg
+- Blood Programming Language: https://blood-lang.org
+
+## Core Features
+
+- **Virtual Workspaces (Slides)**: Organize windows into numbered (1–9) and lettered (A–Z) slides and jump between them instantly or toggle the last visited slide with Option + Tab.
+- **Three-Finger Trackpad Swipes & Keyboard Shortcuts**: Switch slides via MultitouchSupport three-finger swipes or customizable Option-based shortcuts.
+- **Tiling & Floating Layouts**: Split windows horizontally or vertically, switch to Monocle (full workspace for the focused window), resize or swap panes, or float individual windows.
+- **Per-App Workspace Rules**: Automatically assign apps to specific slides on launch or mark them as floating by default.
+- **Native macOS Performance**: Built in Blood with Objective-C FFI bindings to macOS system APIs, Metal UI controls, Liquid Glass HUD, optional ScreenCaptureKit snapshot transitions, and zero external runtime dependencies (~2.5 MB DMG, ~1.43 MB binary).
+- **Menu Bar & Automatic Updates**: Runs silently in the menu bar with no Dock icon, pause/resume support, scheduled Blood and Clean themes, and background Sparkle-style updates.
+
+## System Requirements
+
+- Apple silicon Mac (arm64)
+- macOS 15 (Sequoia) or later
+- Accessibility permission (required to move and resize windows)
+- Screen Recording permission (optional; only needed for Snapshot Animations)
+
+## Default Shortcuts
+
+- Three-finger swipe left / right: Switch slides
+- Option + Left / Right: Previous or next slide with windows
+- Option + 1–9 / A–Z: Switch to a slide
+- Option + Tab: Return to the last visited slide
+- Option + Shift + 1–9 / A–Z: Move focused window to a slide
+- Option + ] / [: Focus next or previous window
+- Option + /: Cycle layout (Split / Monocle)
+- Option + ,: Toggle floating window
+- Option + .: Sync windows and reapply layout
+- Option + ;: Flip split axis
+- Option + = / -: Grow or shrink focused pane
+- Option + ': Swap panes
