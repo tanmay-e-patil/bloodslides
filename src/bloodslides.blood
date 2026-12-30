@@ -28,6 +28,7 @@ pub enum Msg {
     ToggleFullBleed
     ToggleSlideMute
     ToggleLaunchAtLogin
+    ToggleSnapshotAnimations
     AdjustGap { delta: i64 }
     AdjustTop { delta: i64 }
     AdjustBottom { delta: i64 }
@@ -58,7 +59,6 @@ pub enum Msg {
     SwapShortcut
     ResetShortcut { action: u64 }
     ConfirmReset
-    UndoShortcut
     ResetShortcuts
     ToggleLetterSlides
     ToggleAppLetterPicker { row_key: str }
@@ -92,12 +92,10 @@ pub struct AppState {
     pub local_hour: i64
     pub is_hex_theme: bool
     pub launch_at_login: bool
+    pub snapshot_animations: bool = false
     pub update_label: str
     pub trackpad_conflict: i32
     pub editor: ShortcutEditor = ShortcutEditor {}
-    pub undo_shortcuts: bloodslides.config.ShortcutsConfig = bloodslides.config.ShortcutsConfig {}
-    pub undo_action: i64 = -1
-    pub undo_ticks: i64 = 0
     pub shortcut_error: str = ""
     pub show_letter_slides: bool
     pub expanded_app_letters: str
@@ -772,15 +770,21 @@ priv fn sync_and_apply(mut s: AppState, force_apply: bool) needs { bloodslides.m
     if s.is_settings_helper || s.paused {
         return
     }
+    let was_trusted = s.trusted
     s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
     if !s.trusted {
         refresh_menubar(s)
         return
     }
+    if !was_trusted {
+        apply_shortcuts(mut s)
+    } else {
+        let _ = bloodslides.macos.MacWm.register_hotkeys()
+    }
     let snaps = bloodslides.macos.snapshot_windows()
     let prev_ws = s.eng.active_workspace
     let changed = bloodslides.engine.sync_windows(mut s.eng, snaps, s.cfg.rules)
-    if changed || force_apply {
+    if changed || force_apply || !was_trusted {
         apply_current_layout(mut s)
         if s.eng.active_workspace != prev_ws {
             s.status_msg = "slide ${s.eng.active_workspace}"
@@ -1069,13 +1073,12 @@ priv fn start_editor(mut s: AppState, action: u64, record: bool) needs { bloodsl
     if s.editor.recording { bloodslides.macos.MacWm.capture_shortcut(1) }
 }
 
-priv fn save_shortcuts(mut s: AppState, move next: bloodslides.config.ShortcutsConfig, undo: bool) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
+priv fn save_shortcuts(mut s: AppState, move next: bloodslides.config.ShortcutsConfig) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
     if next == s.cfg.shortcuts {
         close_editor(mut s)
         return
     }
     let old = bloodslides.config.copy_shortcuts(s.cfg.shortcuts)
-    let next_gesture = next.trackpad_swipe != old.trackpad_swipe && !s.editor.confirm_reset
     s.cfg.shortcuts = move next
     if !bloodslides.config.save_config(s.cfg) {
         s.cfg.shortcuts = move old
@@ -1083,9 +1086,6 @@ priv fn save_shortcuts(mut s: AppState, move next: bloodslides.config.ShortcutsC
         return
     }
     s.shortcut_error = ""
-    s.undo_shortcuts = move old
-    s.undo_action = if next_gesture { -2 } else { s.editor.action }
-    s.undo_ticks = if undo { 0 } else { 9 }
     close_editor(mut s)
     if s.is_settings_helper { send_daemon_cmd("reload_shortcuts") } else { apply_shortcuts(mut s) }
 }
@@ -1116,7 +1116,7 @@ priv fn commit_binding(mut s: AppState, disable: bool, swap: bool) needs { std.s
         let value = bloodslides.config.ShortcutBinding { modifiers: s.editor.draft.modifiers, key: s.editor.draft.key.clone() }
         bloodslides.config.set_binding(mut next, action, move value)
     }
-    save_shortcuts(mut s, move next, false)
+    save_shortcuts(mut s, move next)
 }
 
 priv fn receive_shortcut(mut s: AppState, result: i32) needs { std.sys.Env, std.sys.Fs, bloodslides.macos.MacWm } {
@@ -1143,7 +1143,6 @@ priv fn reload_helper_state(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bl
     let fresh = bloodslides.config.load_config()
     if fresh.shortcuts != s.cfg.shortcuts {
         close_editor(mut s)
-        s.undo_ticks = 0
     }
     s.cfg = move fresh
     let fresh_eng = bloodslides.engine.new_engine(s.cfg.default_monocle)
@@ -1151,8 +1150,13 @@ priv fn reload_helper_state(mut s: AppState) needs { std.sys.Env, std.sys.Fs, bl
         bloodslides.engine.restore_session(mut fresh_eng, sess)
     }
     s.eng = move fresh_eng
+    let was_trusted = s.trusted
     s.trusted = bloodslides.macos.MacWm.is_trusted() != 0
+    if !was_trusted && s.trusted {
+        send_daemon_cmd("trust")
+    }
     s.launch_at_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
+    s.snapshot_animations = bloodslides.macos.MacWm.snapshot_animations_state() != 0
     s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
     sync_theme(mut s, false)
 }
@@ -1251,7 +1255,6 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
                 let n = bloodslides.macos.MacWm.update_label(mut label_buf, 96)
                 s.update_label = bloodslides.macos.read_utf8_buf(label_buf, n)
             }
-            if s.undo_ticks > 0 { s.undo_ticks = s.undo_ticks - 1 }
             if s.is_settings_helper {
                 if s.controls_visible {
                     reload_helper_state(mut s)
@@ -1374,6 +1377,9 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             } else {
                 s.status_msg = "disabled launch at login"
             }
+        }
+        Msg.ToggleSnapshotAnimations => {
+            s.snapshot_animations = bloodslides.macos.MacWm.toggle_snapshot_animations() != 0
         }
         Msg.ToggleFullBleed => {
             s.cfg.padding.full_bleed = !s.cfg.padding.full_bleed
@@ -1515,7 +1521,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             close_editor(mut s)
             next.trackpad_swipe = !next.trackpad_swipe
             s.trackpad_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
-            save_shortcuts(mut s, move next, false)
+            save_shortcuts(mut s, move next)
         }
         Msg.OpenTrackpadSettings => {
             bloodslides.macos.MacWm.open_trackpad_settings()
@@ -1550,13 +1556,7 @@ priv fn handle_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs
             close_editor(mut s)
             s.editor.confirm_reset = true
         }
-        Msg.ResetShortcuts => save_shortcuts(mut s, bloodslides.config.ShortcutsConfig {}, false),
-        Msg.UndoShortcut => {
-            if s.undo_ticks > 0 {
-                let previous = bloodslides.config.copy_shortcuts(s.undo_shortcuts)
-                save_shortcuts(mut s, move previous, true)
-            }
-        }
+        Msg.ResetShortcuts => save_shortcuts(mut s, bloodslides.config.ShortcutsConfig {}),
         Msg.ToggleLetterSlides => {
             s.show_letter_slides = !s.show_letter_slides
         }
@@ -2041,8 +2041,7 @@ priv fn draw_shortcut_row(s: AppState, mut v: ui.View<Msg>, action: u64, st: Hex
     let name = bloodslides.config.action_name(action)
     let hovered = v.hovered()
     let id = v.scope_id().child("binding_$action")
-    let over = hovered == id || hovered == id.child("reset") || hovered == id.child("undo")
-    let can_undo = s.undo_ticks > 0 && s.undo_action == action.to_i64() && !editing
+    let over = hovered == id || hovered == id.child("reset")
     v.row("binding_$action", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, style: row_style }) { mut v =>
         v.on_click(Msg.EditShortcut { action, record: true })
         let spoken = if action < 2 { bloodslides.config.format_slide_range_shortcut(value.modifiers) } else { bloodslides.config.format_shortcut(value) }
@@ -2061,10 +2060,7 @@ priv fn draw_shortcut_row(s: AppState, mut v: ui.View<Msg>, action: u64, st: Hex
             "$tip$key"
         } else { "" }
         v.text_box("hint", hint, .Fill, .Hug, st.text_secondary)
-        if can_undo {
-            v.button_styled("undo", "Undo", st.btn_ghost, Msg.UndoShortcut)
-        }
-        if custom && (over || editing || can_undo) {
+        if custom && (over || editing) {
             v.button_styled("reset", "↺ Reset", st.btn_ghost, Msg.ResetShortcut { action })
         }
         if editing && s.editor.recording {
@@ -2106,9 +2102,6 @@ priv fn draw_shortcuts_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
         v.col("title", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
             v.text_box("t", "Shortcuts", .Hug, .Hug, st.pane_title)
             v.text_box("hint", "Select a row to edit. Changes save automatically.", .Fill, .Hug, st.pane_sub)
-        }
-        if s.undo_ticks > 0 && s.undo_action == -1 {
-            v.button_styled("undo", "Undo", st.btn_ghost, Msg.UndoShortcut)
         }
         v.button_styled("reset", "Restore Defaults", st.btn_ghost, Msg.ConfirmReset)
     }
@@ -2161,9 +2154,6 @@ priv fn draw_shortcuts_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
                     }
                 }
             }
-        }
-        if s.undo_ticks > 0 && s.undo_action == -2 {
-            v.button_styled("undo", "Undo gesture change", st.btn_ghost, Msg.UndoShortcut)
         }
     }
 }
@@ -2271,6 +2261,8 @@ priv fn draw_theme_pane(s: AppState, mut v: ui.View<Msg>, st: HexStyles) {
 
     v.col("sound_card", ui.Box { gap: 10.0, style: st.card }) { mut v =>
         draw_switch_row(mut v, "mute_slide_sw", "Mute slide sound", s.cfg.mute_slide_sound, Msg.ToggleSlideMute, st)
+        ui.kit.divider_h(mut v, "sound_snap_div", .Dark)
+        draw_switch_row(mut v, "snap_anim_sw", "Snapshot animations", s.snapshot_animations, Msg.ToggleSnapshotAnimations, st)
         ui.kit.divider_h(mut v, "sound_login_div", .Dark)
         draw_switch_row(mut v, "launch_login_sw", "Launch at login", s.launch_at_login, Msg.ToggleLaunchAtLogin, st)
     }
@@ -2577,6 +2569,7 @@ priv fn run_settings_helper(prewarm: bool) -> u8 needs { std.sys.Env, std.sys.Fs
     let initial_hex = bloodslides.config.resolve_clean_theme(cfg.theme, initial_hour)
     let initial_tp_conflict = bloodslides.macos.MacWm.trackpad_conflict_state()
     let initial_login = bloodslides.macos.MacWm.launch_at_login_state() != 0
+    let initial_snaps = bloodslides.macos.MacWm.snapshot_animations_state() != 0
 
     let state = AppState {
         controls_visible: !prewarm,
@@ -2598,6 +2591,7 @@ priv fn run_settings_helper(prewarm: bool) -> u8 needs { std.sys.Env, std.sys.Fs
         local_hour: initial_hour,
         is_hex_theme: initial_hex,
         launch_at_login: initial_login,
+        snapshot_animations: initial_snaps,
         update_label: "",
         trackpad_conflict: initial_tp_conflict,
         show_letter_slides: false,

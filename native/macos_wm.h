@@ -69,6 +69,8 @@ int32_t bs_local_hour(void);
 // Launch at login (SMAppService)
 int32_t bs_launch_at_login_state(void);
 int32_t bs_set_launch_at_login(int32_t enabled);
+int32_t bs_snapshot_animations_state(void);
+int32_t bs_toggle_snapshot_animations(void);
 
 // Headless daemon event loop, Unix socket IPC, and prewarmed settings helper
 void bs_daemon_init(void);

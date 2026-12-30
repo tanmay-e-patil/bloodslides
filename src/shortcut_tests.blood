@@ -36,7 +36,7 @@ test "shortcut pane exposes recording manual selection and confirmation" {
     assert shortcut_has_action(s, Msg.ToggleShortcutMod { bit: 8 })
 }
 
-test "shortcut pane offers reset swap and temporary undo" {
+test "shortcut pane offers reset and swap" {
     let s = shortcut_test_state()
     s.is_hex_theme = false
     s.cfg.shortcuts.next_slide.modifiers = 1
@@ -44,10 +44,5 @@ test "shortcut pane offers reset swap and temporary undo" {
     assert shortcut_has_action(s, Msg.ResetShortcut { action: 2 })
     assert shortcut_has_action(s, Msg.SwapShortcut)
     s.editor = ShortcutEditor {}
-    s.undo_action = 2
-    s.undo_ticks = 1
-    assert shortcut_has_action(s, Msg.UndoShortcut)
-    assert shortcut_has_action(s, Msg.ResetShortcut { action: 2 })
-    s.undo_ticks = 0
-    assert !shortcut_has_action(s, Msg.UndoShortcut)
+    assert !shortcut_has_action(s, Msg.ResetShortcut { action: 2 })
 }

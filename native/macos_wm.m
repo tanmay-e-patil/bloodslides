@@ -485,8 +485,14 @@ static void bs_warm_shareable_content(void);
 void bs_restore_all_parked(void);
 
 static BOOL g_paused = NO;
-static NSMenuItem *g_snapshot_menu_item = nil;
 static NSMenuItem *g_theme_menu_items[3] = { nil, nil, nil };
+
+static void bs_sync_theme_menu_items(void) {
+    for (int i = 0; i < 3; i++) {
+        if (g_theme_menu_items[i] == nil) continue;
+        g_theme_menu_items[i].state = (g_theme_mode_code == i) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
 
 static BOOL bs_snapshot_animations_enabled(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -494,16 +500,28 @@ static BOOL bs_snapshot_animations_enabled(void) {
     return [prefs boolForKey:@"snapshotAnimationsEnabled"];
 }
 
-static void bs_sync_snapshot_menu_item(void) {
-    if (g_snapshot_menu_item == nil) return;
-    BOOL active = bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess();
-    g_snapshot_menu_item.state = active ? NSControlStateValueOn : NSControlStateValueOff;
+int32_t bs_snapshot_animations_state(void) {
+    @autoreleasepool {
+        return (bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess()) ? 1 : 0;
+    }
 }
 
-static void bs_sync_theme_menu_items(void) {
-    for (int i = 0; i < 3; i++) {
-        if (g_theme_menu_items[i] == nil) continue;
-        g_theme_menu_items[i].state = (g_theme_mode_code == i) ? NSControlStateValueOn : NSControlStateValueOff;
+int32_t bs_toggle_snapshot_animations(void) {
+    @autoreleasepool {
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        if (bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess()) {
+            [prefs setBool:NO forKey:@"snapshotAnimationsEnabled"];
+            bs_clear_snapshot();
+            os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations disabled");
+            return 0;
+        }
+        [prefs setBool:YES forKey:@"snapshotAnimationsEnabled"];
+        if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
+            [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+        }
+        BOOL granted = CGPreflightScreenCaptureAccess();
+        os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations enabled permission=%d", granted);
+        return granted ? 1 : 0;
     }
 }
 
@@ -545,10 +563,7 @@ void bs_raise_controls_window(void) {
     if (action == @selector(onToggleManagement:)) {
         item.title = g_paused ? @"Enable bloodslides" : @"Disable bloodslides";
     }
-    return !g_paused || (action != @selector(onSelectWorkspace:) &&
-                         action != @selector(onToggleLayout:) &&
-                         action != @selector(onSyncLayout:) &&
-                         action != @selector(onRestoreAll:));
+    return !g_paused || action != @selector(onSelectWorkspace:);
 }
 
 - (void)onSelectWorkspace:(NSMenuItem *)sender {
@@ -558,17 +573,11 @@ void bs_raise_controls_window(void) {
     }
 }
 
-- (void)onToggleLayout:(id)sender {
-    (void)sender;
-    bs_push_hotkey_event(203);
-}
-
 static void bs_prewarm_settings_helper(void);
 static void bs_schedule_prewarm_reap(void);
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     (void)menu;
-    bs_sync_snapshot_menu_item();
     bs_sync_theme_menu_items();
 }
 
@@ -595,40 +604,12 @@ static void bs_schedule_prewarm_reap(void);
     }
 }
 
-- (void)onToggleSnapshots:(id)sender {
-    (void)sender;
-    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    if (bs_snapshot_animations_enabled() && CGPreflightScreenCaptureAccess()) {
-        [prefs setBool:NO forKey:@"snapshotAnimationsEnabled"];
-        bs_clear_snapshot();
-        os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations disabled");
-    } else {
-        [prefs setBool:YES forKey:@"snapshotAnimationsEnabled"];
-        if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
-            [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
-        }
-        os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations enabled permission=%d",
-                    CGPreflightScreenCaptureAccess());
-    }
-    bs_sync_snapshot_menu_item();
-}
-
-- (void)onSyncLayout:(id)sender {
-    (void)sender;
-    bs_push_hotkey_event(205);
-}
-
 - (void)onOpenApp:(id)sender {
     (void)sender;
     bs_push_hotkey_event(301);
     if (!g_is_daemon_mode) {
         bs_apply_controls_window_style(YES);
     }
-}
-
-- (void)onRestoreAll:(id)sender {
-    (void)sender;
-    bs_restore_all_parked();
 }
 
 - (void)onQuitApp:(id)sender {
@@ -655,7 +636,6 @@ static void bs_attach_updater(NSMenu *menu) {
     }
     g_updater = [NSClassFromString(@"BSUpdater") new];
     [g_updater attach:menu flush:^{ bs_push_hotkey_event(308); }];
-    [menu addItem:NSMenuItem.separatorItem];
 }
 
 void bs_update_check(int32_t restart) {
@@ -2168,6 +2148,9 @@ static void *bs_tap_thread_main(void *arg) {
 static int32_t bs_start_event_tap(void) {
     pthread_mutex_lock(&g_tap_lock);
     if (g_tap_running) {
+        if (g_event_tap != NULL && !CGEventTapIsEnabled(g_event_tap)) {
+            CGEventTapEnable(g_event_tap, true);
+        }
         pthread_mutex_unlock(&g_tap_lock);
         return 1;
     }
@@ -2555,6 +2538,21 @@ int32_t bs_register_hotkeys(void) {
                 bs_schedule_retry(0.08);
             }];
         }
+        [[NSDistributedNotificationCenter defaultCenter]
+            addObserverForName:@"com.apple.accessibility.api"
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification * _Nonnull note) {
+                        (void)note;
+                        if (g_paused) return;
+                        // TCC updates AXIsProcessTrusted() asynchronously after this notification.
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                                       dispatch_get_main_queue(), ^{
+                            if (g_paused) return;
+                            g_windows_dirty = true;
+                            bs_signal_wake();
+                        });
+                    }];
         [[NSNotificationCenter defaultCenter]
             addObserverForName:NSApplicationWillTerminateNotification
                         object:nil
@@ -2627,7 +2625,6 @@ void bs_unregister_hotkeys(void) {
         for (int i = 0; i < 3; i++) {
             g_theme_menu_items[i] = nil;
         }
-        g_snapshot_menu_item = nil;
     }
     bs_clear_snapshot();
 }
@@ -2773,15 +2770,6 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
                 g_ws_separator_item = [NSMenuItem separatorItem];
                 [menu addItem:g_ws_separator_item];
 
-                NSMenuItem *layoutItem = [[NSMenuItem alloc] initWithTitle:@"Cycle Layout" action:@selector(onToggleLayout:) keyEquivalent:@""];
-                layoutItem.target = g_menu_target;
-                [menu addItem:layoutItem];
-                NSMenuItem *snapshots = [[NSMenuItem alloc] initWithTitle:@"Snapshot Animations"
-                    action:@selector(onToggleSnapshots:) keyEquivalent:@""];
-                snapshots.target = g_menu_target;
-                [menu addItem:snapshots];
-                g_snapshot_menu_item = snapshots;
-
                 NSMenuItem *themeRoot = [[NSMenuItem alloc] initWithTitle:@"Theme" action:nil keyEquivalent:@""];
                 NSMenu *themeMenu = [[NSMenu alloc] initWithTitle:@"Theme"];
                 NSArray<NSString *> *themeTitles = @[ @"Blood", @"Clean", @"Auto (Schedule)" ];
@@ -2798,26 +2786,16 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
                 [menu addItem:themeRoot];
                 bs_sync_theme_menu_items();
 
-                NSMenuItem *syncItem = [[NSMenuItem alloc] initWithTitle:@"Sync Layout" action:@selector(onSyncLayout:) keyEquivalent:@""];
-                syncItem.target = g_menu_target;
-                [menu addItem:syncItem];
-
-                [menu addItem:[NSMenuItem separatorItem]];
-
                 NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:@"Open bloodslides" action:@selector(onOpenApp:) keyEquivalent:@""];
                 openItem.target = g_menu_target;
                 [menu addItem:openItem];
-
-                NSMenuItem *restoreItem = [[NSMenuItem alloc] initWithTitle:@"Restore All Windows" action:@selector(onRestoreAll:) keyEquivalent:@""];
-                restoreItem.target = g_menu_target;
-                [menu addItem:restoreItem];
-
-                [menu addItem:[NSMenuItem separatorItem]];
 
                 NSMenuItem *toggle = [[NSMenuItem alloc] initWithTitle:@"Disable bloodslides"
                     action:@selector(onToggleManagement:) keyEquivalent:@""];
                 toggle.target = g_menu_target;
                 [menu addItem:toggle];
+
+                [menu addItem:[NSMenuItem separatorItem]];
 
                 bs_attach_updater(menu);
                 NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit bloodslides" action:@selector(onQuitApp:) keyEquivalent:@"q"];
@@ -2842,9 +2820,6 @@ void bs_update_menubar(int32_t active_ws, uint64_t occupied_mask, const uint8_t 
                         }
                         return event;
                     }];
-                // Only the explicit Snapshot Animations action may request access.
-                // Missing access falls back to regular window movement.
-                bs_sync_snapshot_menu_item();
 
             }
 

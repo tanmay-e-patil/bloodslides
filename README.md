@@ -16,7 +16,7 @@ Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15
 2. Launch it from Applications. Choose **Grant Access** and enable Bloodslides in **System Settings → Privacy & Security → Accessibility** so it can move and resize windows.
 3. Focus a window and press **Option + Shift + 2** to send it to slide 2. Press **Option + 2** to switch there, then **Option + Tab** to go back.
 
-Apple has not notarized version 0.2.0. On first launch, if macOS cannot verify the developer, review [Apple's guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
+Apple has not notarized this release. On first launch, if macOS cannot verify the developer, review [Apple's guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
 
 ## Manage your windows
 
@@ -27,7 +27,7 @@ Choose **Open bloodslides** from the menu bar to change settings. Closing the se
 - Adjust gaps and margins, use the full screen, or schedule the Blood and Clean themes.
 - Choose **Disable bloodslides** to restore parked windows and pause shortcuts and gestures, then **Enable bloodslides** to resume. **Quit bloodslides** restores windows and exits.
 
-Screen Recording is optional. Enable **Snapshot Animations** in the menu bar to use window snapshots during transitions; without permission, windows move directly.
+Screen Recording is optional. Enable **Snapshot animations** in **Theme & Sound** to use window snapshots during transitions; without permission, windows move directly.
 
 ## Default shortcuts
 
@@ -58,7 +58,7 @@ Connect external trackpads before launching Bloodslides. Gestures depend on the 
 
 If you are using 0.1.0, quit Bloodslides and replace it with the [latest download](https://github.com/tanmay-e-patil/bloodslides/releases/latest). Starting with 0.2.0, release builds check hourly and download updates in the background. Choose **Restart to Update** when ready or let the update install when you quit.
 
-Use **Check for Updates…** to check manually. Turn off **Automatically Check for Updates** in the menu bar to stop scheduled checks.
+Use **Check for Updates…** in the menu bar to check manually.
 
 ## Built with Blood
 

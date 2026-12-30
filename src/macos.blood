@@ -81,6 +81,8 @@ pub extern service MacWm {
     fn local_hour() -> i32 = "bs_local_hour"
     fn launch_at_login_state() -> i32 = "bs_launch_at_login_state"
     fn set_launch_at_login(enabled: i32) -> i32 = "bs_set_launch_at_login"
+    fn snapshot_animations_state() -> i32 = "bs_snapshot_animations_state"
+    fn toggle_snapshot_animations() -> i32 = "bs_toggle_snapshot_animations"
     fn update_check(restart: i32) = "bs_update_check"
     fn update_resume() = "bs_update_resume"
     fn update_label(@ptr mut buf: [u8], cap: i32) -> i32 = "bs_update_label"

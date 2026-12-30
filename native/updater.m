@@ -5,7 +5,6 @@
 @interface BSUpdater : NSObject <SPUUpdaterDelegate, SPUStandardUserDriverDelegate>
 @property SPUStandardUpdaterController *controller;
 @property NSMenuItem *action;
-@property NSMenuItem *automatic;
 @property(copy) void (^restart)(void);
 @property(copy) void (^resume)(void);
 @property(copy) void (^flush)(void);
@@ -32,19 +31,9 @@
     }
     self.controller = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO updaterDelegate:self userDriverDelegate:self];
     [self.controller startUpdater];
-    self.automatic = [menu addItemWithTitle:@"Automatically Check for Updates" action:@selector(toggle:) keyEquivalent:@""];
-    self.automatic.target = self;
-    self.automatic.state = self.controller.updater.automaticallyChecksForUpdates;
-    NSMenuItem *notes = [menu addItemWithTitle:@"Release Notes…" action:@selector(notes:) keyEquivalent:@""];
-    notes.target = self;
 }
 - (void)notes:(id)sender {
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/tanmay-e-patil/bloodslides/releases/latest"]];
-}
-- (void)toggle:(id)sender {
-    SPUUpdater *u = self.controller.updater;
-    u.automaticallyChecksForUpdates = !u.automaticallyChecksForUpdates;
-    self.automatic.state = u.automaticallyChecksForUpdates;
 }
 - (void)check:(id)sender {
     if (!self.controller) { [self notes:nil]; return; }

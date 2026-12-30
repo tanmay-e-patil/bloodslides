@@ -26,7 +26,7 @@ int main(void) {
         NSMenu *menu = [NSMenu new];
         __block int phase = 0;
         [updater attach:menu flush:^{ assert(phase == 1); phase++; }];
-        assert(menu.numberOfItems == 3);
+        assert(menu.numberOfItems == 1);
         assert([[menu itemAtIndex:0].title hasPrefix:@"Check"]);
         assert([updater updater:nil willInstallUpdateOnQuit:nil immediateInstallationBlock:^{ phase++; }]);
         assert([[menu itemAtIndex:0].title hasPrefix:@"Restart"]);
