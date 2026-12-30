@@ -6,7 +6,11 @@ trap 'rm -rf "$tmp"' EXIT
 cp dist/appcast.xml "$tmp"
 cp docs/index.html "$tmp/index.html"
 version=$(xmllint --xpath 'string(//item/*[local-name()="version"])' "$tmp/appcast.xml")
-installer="bloodslides-${version}-macos-arm64.dmg"
+installer=$(basename "$(xmllint --xpath 'string(//item/enclosure/@url)' "$tmp/appcast.xml")")
+case "$installer" in
+    "bloodslides-$version-macos-arm64.dmg"|bloodslides-macos-arm64.dmg) ;;
+    *) exit 1 ;;
+esac
 cp "dist/$installer" "$tmp"
 # Simulate the asset metadata supplied by GitHub for a local build.
 node --input-type=module - "$tmp" "$version" "$installer" <<'JS'
@@ -40,7 +44,9 @@ const html = readFileSync(process.argv[2], "utf8")
 const s = JSON.parse(readFileSync(process.argv[3]))
 assert.equal(html.includes("data-signing"), !s.notarized)
 assert.equal(html.split('data-n="version">' + s.version + '<').length, 4)
-assert(html.includes('/download/v' + s.version + '/' + s.installer + '"'))
+const url = 'https://github.com/tanmay-e-patil/bloodslides/releases/download/v' + s.version + '/' + s.installer
+const links = Array.from(html.matchAll(/<a class="btn" href="([^"]+)"/g), match => match[1])
+assert.deepEqual(links, [url, url])
 assert(html.includes('/tag/v' + s.version + '"'))
 assert(html.includes('"softwareVersion": "' + s.version + '"'))
 assert(html.includes('"fileSize": "' + (s.dmgBytes / 1e6).toFixed(2) + 'MB"'))

@@ -340,8 +340,8 @@
       height: 42px;
       padding: 0 18px;
       border-radius: 10px;
-      background: var(--ink);
-      color: #0a0a0b;
+      background: #cc253b;
+      color: #fff;
       font-size: 14.5px;
       font-weight: 600;
       letter-spacing: -0.01em;
@@ -353,7 +353,9 @@
 
     .btn .size {
       font-weight: 500;
-      color: rgba(10, 10, 11, 0.58);
+      color: #fff;
+      border-left: 1px solid #ffffff55;
+      padding-left: 10px;
       font-variant-numeric: tabular-nums;
     }
 
@@ -842,6 +844,12 @@
       color: var(--ink-3);
     }
 
+    .footer-download {
+      flex-basis: 100%;
+      text-align: center;
+      padding: 12px 0 22px;
+    }
+
     .footer-links {
       display: flex;
       flex-wrap: wrap;
@@ -889,10 +897,10 @@
         </p>
         <div class="actions">
           <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.1/bloodslides-macos-arm64.dmg">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 2.5v7.8m0 0L4.8 7.1M8 10.3l3.2-3.2M3 13h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path id="apple-mark" d="M12.3 5.6C12 3.1 14.3.4 17.1.1c.2 2.6-2.1 5.5-4.8 5.5ZM21.8 17.4c-.5 1.5-1.2 2.8-2.1 4-1 1.3-1.9 2.5-3.5 2.4-1.4 0-2.1-.9-4-.9s-2.7.9-4.1.9c-1.5 0-2.5-1.3-3.6-2.7C1.6 17.2.4 10.9 3.6 7.5A6.1 6.1 0 0 1 8 5.6c1.6 0 3.1 1 4.1 1s2.9-1.2 4.8-1.1c2 .1 3.5.9 4.6 2.4-4.1 2.5-3.7 7.7.3 9.5Z"/>
             </svg>
-            <span>Download for macOS</span>
+            <span>Download for Mac</span>
             <span class="size" data-n="dmgShort">2.5&nbsp;MB</span>
           </a>
           <span class="meta">macOS 15+ &middot; Apple silicon<span data-downloads hidden></span></span>
@@ -1130,6 +1138,12 @@
     </main>
 
     <footer>
+      <div class="footer-download">
+        <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.1/bloodslides-macos-arm64.dmg">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#apple-mark"/></svg>
+          <span>Download for Mac</span>
+        </a>
+      </div>
       <span>bloodslides <span data-n="version">0.2.1</span> &middot; Written in Blood</span>
       <nav class="footer-links" aria-label="Footer links">
         <a href="https://github.com/tanmay-e-patil/bloodslides/releases">Releases</a>
@@ -1146,9 +1160,11 @@
     const version = document.querySelector(".brand .tag")?.textContent.trim() || ""
     const track = (name, props) => window.op?.("track", name, props)
 
-    document.querySelector(".btn")?.addEventListener("click", (event) => {
-      track("dmg_download", { version, href: event.currentTarget.href })
-    })
+    for (const button of document.querySelectorAll("a.btn")) {
+      button.addEventListener("click", () => {
+        track("dmg_download", { version, href: button.href, placement: button.closest("footer") ? "footer" : "hero" })
+      })
+    }
     for (const link of document.querySelectorAll("[data-command]")) {
       const section = document.getElementById(link.dataset.command)
       link.addEventListener("click", () => { section.open = true })

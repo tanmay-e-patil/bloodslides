@@ -39,7 +39,7 @@ function replace(pattern, value) {
 }
 
 // Keep the installer and notes pinned to the same version as the chart.
-replace(/(<a class="btn" href=")[^"]+"/, download + '"')
+replace(/(<a class="btn" href=")[^"]+"/g, download + '"')
 html = html.replace(/\n        <p class="meta" data-signing>.*?<\/p>/, "")
 if (!notarized) {
   replace(/(<nav class="alt-downloads"[^>]*>[\s\S]*?<\/nav>)/,
