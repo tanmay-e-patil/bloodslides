@@ -66,10 +66,10 @@
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "macOS 15.0 or later (Apple silicon)",
         "softwareRequirements": "macOS 15+ on Apple silicon (arm64)",
-        "softwareVersion": "0.2.0",
+        "softwareVersion": "0.2.1",
         "fileSize": "2.51MB",
-        "downloadUrl": "https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.0/bloodslides-macos-arm64.dmg",
-        "releaseNotes": "https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.0",
+        "downloadUrl": "https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.1/bloodslides-macos-arm64.dmg",
+        "releaseNotes": "https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.1",
         "image": "https://bloodslides.tanmayep.dev/og-image.jpg",
         "screenshot": "https://bloodslides.tanmayep.dev/bloodslides-demo.jpg",
         "isAccessibleForFree": true,
@@ -876,7 +876,7 @@
           <rect x="15.5" y="29" width="33" height="16.5" rx="5" fill="#e5394b"/>
         </svg>
         <span>bloodslides</span>
-        <span class="tag" data-n="version">0.2.0</span>
+        <span class="tag" data-n="version">0.2.1</span>
       </div>
       <a class="nav-link" href="https://github.com/tanmay-e-patil/bloodslides" rel="me">GitHub &nearr;</a>
     </header>
@@ -888,7 +888,7 @@
           A free native menu bar window manager for Apple silicon. Keep your editor on one slide and your browser on another. Tile windows, set app rules, and switch slides with a keyboard shortcut or a three-finger trackpad swipe.
         </p>
         <div class="actions">
-          <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.0/bloodslides-macos-arm64.dmg">
+          <a class="btn" href="https://github.com/tanmay-e-patil/bloodslides/releases/download/v0.2.1/bloodslides-macos-arm64.dmg">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 2.5v7.8m0 0L4.8 7.1M8 10.3l3.2-3.2M3 13h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -898,11 +898,11 @@
           <span class="meta">macOS 15+ &middot; Apple silicon<span data-downloads hidden></span></span>
         </div>
         <nav class="alt-downloads" aria-label="Additional links">
-          <a data-release-notes href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.0">Release notes</a>
+          <a data-release-notes href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.1">Release notes</a>
           <a href="https://github.com/tanmay-e-patil/bloodslides/releases">All releases</a>
           <a href="#build-cmd" data-source>Build from source</a>
         </nav>
-        <p class="meta" data-signing>Apple has not notarized this build. <a href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.0">Read the installation instructions</a> before opening it.</p>
+        <p class="meta" data-signing>Apple has not notarized this build. <a href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.1">Read the installation instructions</a> before opening it.</p>
       </section>
 
       <video id="demo" class="demo-video" controls playsinline preload="metadata"
@@ -943,13 +943,13 @@
       <figure class="build-chart" style="--scale: 6" aria-labelledby="chart-title">
         <figcaption>
           <h2 id="chart-title">Build sizes</h2>
-          <span>Apple silicon · v<span data-n="version">0.2.0</span></span>
+          <span>Apple silicon · v<span data-n="version">0.2.1</span></span>
         </figcaption>
         <dl>
           <div>
             <dt>App bundle</dt>
-            <dd><span aria-hidden="true" class="bar-track" data-bar="bundle" style="--mb: 4.55"></span>
-              <span data-n="bundle">4.55&nbsp;MB</span></dd>
+            <dd><span aria-hidden="true" class="bar-track" data-bar="bundle" style="--mb: 4.53"></span>
+              <span data-n="bundle">4.53&nbsp;MB</span></dd>
           </div>
           <div>
             <dt>DMG</dt>
@@ -958,8 +958,8 @@
           </div>
           <div>
             <dt>Main binary</dt>
-            <dd><span aria-hidden="true" class="bar-track" data-bar="binary" style="--mb: 1.43; --bar-color: #fda4af"></span>
-              <span data-n="binary">1.43&nbsp;MB</span></dd>
+            <dd><span aria-hidden="true" class="bar-track" data-bar="binary" style="--mb: 1.42; --bar-color: #fda4af"></span>
+              <span data-n="binary">1.42&nbsp;MB</span></dd>
           </div>
         </dl>
         <div class="chart-axis" aria-hidden="true">
@@ -1108,7 +1108,7 @@
     </main>
 
     <footer>
-      <span>bloodslides <span data-n="version">0.2.0</span> &middot; Written in Blood</span>
+      <span>bloodslides <span data-n="version">0.2.1</span> &middot; Written in Blood</span>
       <nav class="footer-links" aria-label="Footer links">
         <a href="https://github.com/tanmay-e-patil/bloodslides/releases">Releases</a>
         <span class="sep" aria-hidden="true">&middot;</span>
@@ -1122,24 +1122,7 @@
   <script type="module">
     import { bindCopyButtons } from "./copy.js"
     const version = document.querySelector('[data-n="version"]')?.textContent.trim() || ""
-    const track = (name, props) => window.op?.("track", name, props)
-
-    document.querySelector(".btn")?.addEventListener("click", (event) => {
-      track("dmg_download", { version, href: event.currentTarget.href })
-    })
-    document.querySelector('button[command="--copy"]')?.addEventListener("click", () => {
-      track("copy_build_command", { version })
-    })
-    document.querySelector("[data-source]").addEventListener("click", () => {
-      document.getElementById("build").open = true
-    })
-    bindCopyButtons()
-
-    const video = document.querySelector(".demo-video")
-    const chapters = document.querySelector(".chapters")
-    const buttons = [...chapters.querySelectorAll("button")]
-    function markChapter() {
-      const current = buttons.filter(button => Number(button.dataset.start) <= video.currentTime).pop()
+    const track = (name, props) =>0.2.1<= video.currentTime).pop()
       for (const button of buttons) {
         if (button === current) button.setAttribute("aria-current", "true")
         else button.removeAttribute("aria-current")
