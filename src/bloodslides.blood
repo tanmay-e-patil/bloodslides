@@ -736,6 +736,7 @@ priv fn rebalance_active_layout(mut s: AppState) needs { bloodslides.macos.MacWm
         if all_known {
             let rebalance_ops = bloodslides.engine.compute_rebalance_ops(s.eng, screen, s.cfg.padding, actual_frames)
             if !rebalance_ops.is_empty() {
+                bloodslides.engine.sync_rebalance_ratio(mut s.eng, screen, s.cfg.padding, rebalance_ops)
                 let _ = bloodslides.engine.apply_ops(rebalance_ops)
             }
         }

@@ -1004,3 +1004,86 @@ test "bsp_tree_flip_resize_balance_and_swap" {
     assert ops_s[0] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 400.0 } }
     assert ops_s[1] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 400.0, w: 1000.0, h: 400.0 } }
 }
+
+test "rebalance_resized_split_prevents_overlap_when_right_pane_hits_min_width" {
+    let eng = new_engine(false)
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 4, full_bleed: true }
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Orpheus", "Orpheus", false),
+        make_snap(20, "Calendar", "Calendar", true),
+    ], [])
+    let _ = focus_window_in_active(mut eng, 20)
+
+    // Shrink Calendar 4 times (ratio -> 0.70): Orpheus gets 1055.6, Calendar requested 452.4
+    for _ in 0..4 {
+        assert resize_focused_split(mut eng, -0.05)
+    }
+    // macOS enforces Calendar's 680px min width while Orpheus accepts 1055.6px
+    let actual: Vec<bloodslides.macos.Rect> = [
+        bloodslides.macos.Rect { x: 0.0, y: 33.0, w: 1055.6, h: 949.0 },
+        bloodslides.macos.Rect { x: 1059.6, y: 33.0, w: 680.0, h: 949.0 },
+    ]
+    let ops = compute_rebalance_ops(eng, screen, pad, actual)
+    assert ops.len() == 3
+    // Orpheus must shrink back to 828px (1512 - 4 - 680) so Calendar sits at x=832 with 0 overlap
+    assert ops[0] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 828.0, h: 982.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 832.0, y: 0.0, w: 680.0, h: 982.0 } }
+    assert ops[2] == WindowOp.Focus { id: 20 }
+
+    // Syncing ratio clamps the BSP ratio to 828 / 1508 (~0.549) so a single grow press widens Calendar
+    sync_rebalance_ratio(mut eng, screen, pad, ops)
+    assert resize_focused_split(mut eng, 0.05)
+    let after_grow = compute_layout_ops(eng, screen, pad)
+    if after_grow[1] is WindowOp.SetFrame { id, rect } {
+        assert id == 20
+        assert rect.w > 750.0
+    } else {
+        assert false
+    }
+}
+
+test "rebalance_resized_split_noop_when_both_panes_accept_non_equal_ratio" {
+    let eng = new_engine(false)
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 4, full_bleed: true }
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "Orpheus", "Orpheus", false),
+        make_snap(20, "Rex", "dev", true),
+    ], [])
+    let _ = focus_window_in_active(mut eng, 20)
+    assert resize_focused_split(mut eng, -0.2)
+    // Both flexible windows accepted ratio 0.70 (1055.6 | 452.4)
+    let actual: Vec<bloodslides.macos.Rect> = [
+        bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1055.6, h: 982.0 },
+        bloodslides.macos.Rect { x: 1059.6, y: 0.0, w: 452.4, h: 982.0 },
+    ]
+    let ops = compute_rebalance_ops(eng, screen, pad, actual)
+    assert ops.is_empty()
+}
+
+test "rebalance_respects_swapped_panes_and_vertical_split" {
+    let eng = new_engine(false)
+    let screen = bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 }
+    let pad = bloodslides.config.Padding { inner_gap: 0, full_bleed: true }
+    let _ = sync_windows(mut eng, [
+        make_snap(10, "A", "A", true),
+        make_snap(20, "B", "B", false),
+    ], [])
+    let _ = focus_window_in_active(mut eng, 10)
+    // Flip to vertical and swap so 20 is on top, 10 is on bottom; shrink bottom (10)
+    assert flip_focused_split(mut eng)
+    assert swap_focused_pane(mut eng, true)
+    assert resize_focused_split(mut eng, -0.2)
+    // Tree requests: top(20) h=560, bottom(10) h=240. Bottom(10) enforces min h=350.
+    // actual_frames is ordered by managed_active_window_ids: [10, 20]
+    let actual: Vec<bloodslides.macos.Rect> = [
+        bloodslides.macos.Rect { x: 0.0, y: 560.0, w: 1000.0, h: 350.0 },
+        bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 560.0 },
+    ]
+    let ops = compute_rebalance_ops(eng, screen, pad, actual)
+    assert ops.len() == 3
+    assert ops[0] == WindowOp.SetFrame { id: 20, rect: bloodslides.macos.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 450.0 } }
+    assert ops[1] == WindowOp.SetFrame { id: 10, rect: bloodslides.macos.Rect { x: 0.0, y: 450.0, w: 1000.0, h: 350.0 } }
+    assert ops[2] == WindowOp.Focus { id: 10 }
+}

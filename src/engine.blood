@@ -1175,10 +1175,20 @@ priv fn abs_f64(v: f64) -> f64 {
     if v < 0.0 { -v } else { v }
 }
 
-/// Rebalances a horizontal or vertical split when one or more windows refused the requested
-/// equal size (e.g., System Settings with a fixed width). Flexible siblings expand or shrink
-/// to fill the remaining viewport, and positions are clamped so no window overflows off-screen.
-/// Returns an empty list if all windows already matched their requested split size.
+priv fn find_id_index(ids: Vec<u64>, target: u64) -> Option<u64> {
+    for i in 0..ids.len() {
+        if ids[i] == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Rebalances a 2-pane horizontal or vertical split when one window refused its requested
+/// BSP size (e.g., Calendar hitting its minimum width or System Settings having a fixed width).
+/// Compares each pane against its own requested BSP rect rather than an equal 50/50 cell, so
+/// a resized flexible sibling still shrinks or expands to absorb the difference without overlap.
+/// Returns an empty list if all windows already fit without adjustment.
 pub fn compute_rebalance_ops(
     eng: WmEngine,
     screen: bloodslides.macos.Rect,
@@ -1194,83 +1204,165 @@ pub fn compute_rebalance_ops(
 
     let managed_active = managed_active_window_ids(eng)
     let n = managed_active.len()
-    if n < 2 || actual_frames.len() != n {
-        return ops
-    }
-    if mode == LayoutMode.TileHorizontal && n > 2 {
+    if n != 2 || actual_frames.len() != n {
         return ops
     }
 
     let viewport = usable_rect(screen, pad)
     let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
-    let total_gap = gap * (n - 1).to_f64()
-    let horizontal = mode == LayoutMode.TileHorizontal
-    let span = if horizontal { viewport.w } else { viewport.h }
-    let start = if horizontal { viewport.x } else { viewport.y }
-    let raw_cell = (span - total_gap) / n.to_f64()
-    let requested = if raw_cell < 100.0 { 100.0 } else { raw_cell }
 
-    let any_constrained = false
-    let is_fixed: Vec<bool> = []
-    let actual_sizes: Vec<f64> = []
-    let fixed_sum = 0.0
-    let flex_count: u64 = 0
-    for i in 0..n {
-        let actual = if horizontal { actual_frames[i].w } else { actual_frames[i].h }
-        actual_sizes.push(actual)
-        if actual > 0.0 && abs_f64(actual - requested) > 2.0 {
-            is_fixed.push(true)
-            fixed_sum = fixed_sum + actual
-            any_constrained = true
-        } else {
-            is_fixed.push(false)
-            flex_count += 1
+    // Resolve pane order, split axis, and ratio from the BSP tree when available.
+    let first_id = managed_active[0]
+    let second_id = managed_active[1]
+    let axis = SplitAxis.Horizontal
+    let ratio = 0.5
+    let root_idx = eng.workspaces[ws_idx].tree_root
+    if root_idx >= 0 && root_idx.to_u64() < eng.workspaces[ws_idx].tree_nodes.len() {
+        let root = eng.workspaces[ws_idx].tree_nodes[root_idx.to_u64()]
+        if !root.is_leaf && root.left >= 0 && root.right >= 0 {
+            let l_idx = root.left.to_u64()
+            let r_idx = root.right.to_u64()
+            if l_idx < eng.workspaces[ws_idx].tree_nodes.len() && r_idx < eng.workspaces[ws_idx].tree_nodes.len() {
+                let l_node = eng.workspaces[ws_idx].tree_nodes[l_idx]
+                let r_node = eng.workspaces[ws_idx].tree_nodes[r_idx]
+                if l_node.is_leaf && r_node.is_leaf {
+                    first_id = l_node.win_id
+                    second_id = r_node.win_id
+                    axis = root.axis
+                    ratio = root.ratio
+                }
+            }
         }
     }
 
-    if !any_constrained {
+    let .Some(idx0) = find_id_index(managed_active, first_id) else { return ops }
+    let .Some(idx1) = find_id_index(managed_active, second_id) else { return ops }
+    let act0 = actual_frames[idx0]
+    let act1 = actual_frames[idx1]
+
+    let (req0, req1) = tree_split_child_rects(viewport, axis, ratio, gap)
+    let horizontal = axis == SplitAxis.Horizontal
+    let span = if horizontal { viewport.w } else { viewport.h }
+    let start = if horizontal { viewport.x } else { viewport.y }
+    let avail = if span > gap { span - gap } else { 0.0 }
+
+    let req_sz0 = if horizontal { req0.w } else { req0.h }
+    let req_sz1 = if horizontal { req1.w } else { req1.h }
+    let act_sz0 = if horizontal { act0.w } else { act0.h }
+    let act_sz1 = if horizontal { act1.w } else { act1.h }
+    let act_pos0 = if horizontal { act0.x } else { act0.y }
+    let act_pos1 = if horizontal { act1.x } else { act1.y }
+
+    let fixed0 = act_sz0 > 0.0 && abs_f64(act_sz0 - req_sz0) > 2.0
+    let fixed1 = act_sz1 > 0.0 && abs_f64(act_sz1 - req_sz1) > 2.0
+    if !fixed0 && !fixed1 {
         return ops
     }
 
-    let avail_flex = span - total_gap - fixed_sum
-    let flex_size = if flex_count > 0 {
-        let per = avail_flex / flex_count.to_f64()
-        if per < 100.0 { 100.0 } else { per }
+    let sz0 = if fixed0 {
+        act_sz0
+    } else if fixed1 {
+        let rem = avail - act_sz1
+        if rem < 100.0 { 100.0 } else { rem }
     } else {
-        0.0
+        req_sz0
+    }
+    let sz1 = if fixed1 {
+        act_sz1
+    } else if fixed0 {
+        let rem = avail - act_sz0
+        if rem < 100.0 { 100.0 } else { rem }
+    } else {
+        req_sz1
     }
 
-    let needs_adjustment = false
-    let cursor = start
     let end_edge = start + span
-    for i in 0..n {
-        let sz = if is_fixed[i] { actual_sizes[i] } else { flex_size }
-        let raw_max = end_edge - sz
-        let max_pos = if raw_max < start { start } else { raw_max }
-        let pos = if cursor > max_pos { max_pos } else { cursor }
-        let actual_pos = if horizontal { actual_frames[i].x } else { actual_frames[i].y }
-        if abs_f64(actual_pos - pos) > 2.0 || abs_f64(actual_sizes[i] - sz) > 2.0 {
-            needs_adjustment = true
-        }
-        let rect = if horizontal {
-            bloodslides.macos.Rect { x: pos, y: viewport.y, w: sz, h: viewport.h }
-        } else {
-            bloodslides.macos.Rect { x: viewport.x, y: pos, w: viewport.w, h: sz }
-        }
-        ops.push(WindowOp.SetFrame { id: managed_active[i], rect: rect })
-        cursor = pos + sz + gap
-    }
-    // A fixed-width sibling may already have been accounted for. Ignore
+    let max_pos0 = if end_edge - sz0 < start { start } else { end_edge - sz0 }
+    let pos0 = if start > max_pos0 { max_pos0 } else { start }
+    let cursor1 = pos0 + sz0 + gap
+    let max_pos1 = if end_edge - sz1 < start { start } else { end_edge - sz1 }
+    let pos1 = if cursor1 > max_pos1 { max_pos1 } else { cursor1 }
+
+    let needs_adjustment =
+        abs_f64(act_pos0 - pos0) > 2.0 ||
+        abs_f64(act_sz0 - sz0) > 2.0 ||
+        abs_f64(act_pos1 - pos1) > 2.0 ||
+        abs_f64(act_sz1 - sz1) > 2.0
+    // A constrained sibling may already have been accounted for. Ignore
     // unrelated menu-bar clamping on the perpendicular axis.
     if !needs_adjustment {
         return []
     }
+
+    let rect0 = if horizontal {
+        bloodslides.macos.Rect { x: pos0, y: viewport.y, w: sz0, h: viewport.h }
+    } else {
+        bloodslides.macos.Rect { x: viewport.x, y: pos0, w: viewport.w, h: sz0 }
+    }
+    let rect1 = if horizontal {
+        bloodslides.macos.Rect { x: pos1, y: viewport.y, w: sz1, h: viewport.h }
+    } else {
+        bloodslides.macos.Rect { x: viewport.x, y: pos1, w: viewport.w, h: sz1 }
+    }
+    ops.push(WindowOp.SetFrame { id: first_id, rect: rect0 })
+    ops.push(WindowOp.SetFrame { id: second_id, rect: rect1 })
 
     let focused_id = eng.workspaces[ws_idx].focused_id
     if focused_id != 0 {
         ops.push(WindowOp.Focus { id: focused_id })
     }
     ops
+}
+
+/// Syncs a 2-pane BSP split ratio to match rebalanced frames so subsequent
+/// resize shortcuts or layout refreshes start from the effective clamped ratio
+/// instead of drifting further past a window's minimum size.
+pub fn sync_rebalance_ratio(
+    mut eng: WmEngine,
+    screen: bloodslides.macos.Rect,
+    pad: bloodslides.config.Padding,
+    rebalance_ops: Vec<WindowOp>,
+) {
+    let ws_idx = eng.active_workspace - 1
+    let root_idx = eng.workspaces[ws_idx].tree_root
+    if root_idx < 0 || root_idx.to_u64() >= eng.workspaces[ws_idx].tree_nodes.len() {
+        return
+    }
+    let root = eng.workspaces[ws_idx].tree_nodes[root_idx.to_u64()]
+    if root.is_leaf || root.left < 0 || root.right < 0 {
+        return
+    }
+    let l_idx = root.left.to_u64()
+    let r_idx = root.right.to_u64()
+    if l_idx >= eng.workspaces[ws_idx].tree_nodes.len() || r_idx >= eng.workspaces[ws_idx].tree_nodes.len() {
+        return
+    }
+    let l_node = eng.workspaces[ws_idx].tree_nodes[l_idx]
+    let r_node = eng.workspaces[ws_idx].tree_nodes[r_idx]
+    if !l_node.is_leaf || !r_node.is_leaf {
+        return
+    }
+
+    let viewport = usable_rect(screen, pad)
+    let gap = if pad.inner_gap < 0 { 0.0 } else { pad.inner_gap.to_f64() }
+    let horizontal = root.axis == SplitAxis.Horizontal
+    let span = if horizontal { viewport.w } else { viewport.h }
+    let avail = span - gap
+    if avail <= 0.0 {
+        return
+    }
+
+    for i in 0..rebalance_ops.len() {
+        if rebalance_ops[i] is WindowOp.SetFrame { id, rect } {
+            if id == l_node.win_id {
+                let left_sz = if horizontal { rect.w } else { rect.h }
+                let raw = left_sz / avail
+                let clamped = if raw < 0.2 { 0.2 } else if raw > 0.8 { 0.8 } else { raw }
+                eng.workspaces[ws_idx].tree_nodes[root_idx.to_u64()].ratio = clamped
+                return
+            }
+        }
+    }
 }
 
 pub fn apply_ops(ops: Vec<WindowOp>) -> bool needs { bloodslides.macos.MacWm } {
