@@ -42,7 +42,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 const html = readFileSync(process.argv[2], "utf8")
 const s = JSON.parse(readFileSync(process.argv[3]))
-assert.equal(html.includes("data-signing"), !s.notarized)
+assert(!html.includes("data-signing"))
 assert.equal(html.split('data-n="version">' + s.version + '<').length, 4)
 const url = 'https://github.com/tanmay-e-patil/bloodslides/releases/download/v' + s.version + '/' + s.installer
 const links = Array.from(html.matchAll(/<a class="btn" href="([^"]+)"/g), match => match[1])
