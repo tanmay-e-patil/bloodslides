@@ -18,6 +18,20 @@ Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15
 
 Apple has not notarized this release. On first launch, if macOS cannot verify the developer, review [Apple's guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
 
+### Install via Terminal
+
+Quit Bloodslides first. [Review the installer](docs/install.sh), then run this command to install the latest stable GitHub release in Applications. It checks the DMG against GitHub’s SHA-256 digest and opens the app. No compiler or sudo required.
+
+```sh
+curl -fsSL https://bloodslides.tanmayep.dev/install.sh | sh
+```
+
+To choose a specific release, pass its tag. This selects the initial version only. Automatic updates can still install a newer release.
+
+```sh
+curl -fsSL https://bloodslides.tanmayep.dev/install.sh | sh -s -- v0.2.0
+```
+
 ## Manage your windows
 
 Choose **Open bloodslides** from the menu bar to change settings. Closing the settings window keeps Bloodslides running.

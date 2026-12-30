@@ -900,7 +900,8 @@
         <nav class="alt-downloads" aria-label="Additional links">
           <a data-release-notes href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.1">Release notes</a>
           <a href="https://github.com/tanmay-e-patil/bloodslides/releases">All releases</a>
-          <a href="#build-cmd" data-source>Build from source</a>
+          <a href="#install-cmd" data-command="install">Install via Terminal</a>
+          <a href="#build-cmd" data-command="build">Build from source</a>
         </nav>
         <p class="meta" data-signing>Apple has not notarized this build. <a href="https://github.com/tanmay-e-patil/bloodslides/releases/tag/v0.2.1">Read the installation instructions</a> before opening it.</p>
       </section>
@@ -1057,6 +1058,27 @@
           <p>Inspired by AeroSpace, bloodslides uses a split layout by default. It tracks window events, uses Metal for its controls and ScreenCaptureKit for transitions, and reads trackpad gestures through MultitouchSupport.</p>
         </details>
 
+        <details id="install" open>
+          <summary>Install via Terminal</summary>
+          <p class="sec-note">Quit bloodslides first. This installs the latest stable release in Applications. <a href="https://github.com/tanmay-e-patil/bloodslides/blob/main/docs/install.sh">Review the installer</a> before running it.</p>
+          <div class="cmd">
+            <code id="install-cmd">curl -fsSL https://bloodslides.tanmayep.dev/install.sh | sh</code>
+            <span class="copy">
+              <button type="button" class="copy-button" command="--copy" commandfor="install-cmd">
+                <svg class="ico-copy" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="5" y="5" width="8.5" height="8.5" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
+                  <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4"/>
+                </svg>
+                <svg class="ico-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3.2 8.4 6.5 11.6 12.8 4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Copy<span class="sr-only"> installation command</span></span>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
+        </details>
+
         <details id="build" open>
           <summary>Build from source</summary>
           <p class="sec-note">This command requires <a href="https://blood-lang.org">Blood</a> at <code>~/.blood/bin/blood</code>.</p>
@@ -1127,12 +1149,13 @@
     document.querySelector(".btn")?.addEventListener("click", (event) => {
       track("dmg_download", { version, href: event.currentTarget.href })
     })
-    document.querySelector('button[command="--copy"]')?.addEventListener("click", () => {
-      track("copy_build_command", { version })
-    })
-    document.querySelector("[data-source]").addEventListener("click", () => {
-      document.getElementById("build").open = true
-    })
+    for (const link of document.querySelectorAll("[data-command]")) {
+      const section = document.getElementById(link.dataset.command)
+      link.addEventListener("click", () => { section.open = true })
+      section.querySelector(".copy-button").addEventListener("click", () => {
+        track(`copy_${section.id}_command`, { version })
+      })
+    }
     bindCopyButtons()
 
     const video = document.querySelector(".demo-video")
