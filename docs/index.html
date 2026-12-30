@@ -974,7 +974,7 @@
       <section aria-labelledby="guide-title">
         <h2 id="guide-title" class="section-heading">Setup, shortcuts &amp; build</h2>
         <div class="accordion">
-        <details id="setup">
+        <details id="setup" open>
           <summary>Getting started</summary>
           <ul class="platform-list">
             <li>
@@ -992,7 +992,7 @@
           </ul>
         </details>
 
-        <details>
+        <details open>
           <summary id="shortcuts-title">Default shortcuts</summary>
           <span class="sec-note">Change these in Shortcuts. ⌥ is Option and ⇧ is Shift.</span>
           <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shortcuts-title">
@@ -1051,13 +1051,13 @@
           </div>
         </details>
 
-        <details class="footnotes">
+        <details class="footnotes" open>
           <summary>Configuration and build details</summary>
           <p>Assign apps to slides, set floating rules, adjust margins and gaps, or use full-bleed mode. You can also schedule the Blood and Clean themes. bloodslides saves these settings in <code class="inline">~/.config/bloodslides/config.json</code>.</p>
           <p>Inspired by AeroSpace, bloodslides uses a split layout by default. It tracks window events, uses Metal for its controls and ScreenCaptureKit for transitions, and reads trackpad gestures through MultitouchSupport.</p>
         </details>
 
-        <details id="build">
+        <details id="build" open>
           <summary>Build from source</summary>
           <p class="sec-note">This command requires <a href="https://blood-lang.org">Blood</a> at <code>~/.blood/bin/blood</code>.</p>
           <div class="cmd">
@@ -1121,8 +1121,25 @@
 
   <script type="module">
     import { bindCopyButtons } from "./copy.js"
-    const version = document.querySelector('[data-n="version"]')?.textContent.trim() || ""
-    const track = (name, props) =>0.2.1<= video.currentTime).pop()
+    const version = document.querySelector(".brand .tag")?.textContent.trim() || ""
+    const track = (name, props) => window.op?.("track", name, props)
+
+    document.querySelector(".btn")?.addEventListener("click", (event) => {
+      track("dmg_download", { version, href: event.currentTarget.href })
+    })
+    document.querySelector('button[command="--copy"]')?.addEventListener("click", () => {
+      track("copy_build_command", { version })
+    })
+    document.querySelector("[data-source]").addEventListener("click", () => {
+      document.getElementById("build").open = true
+    })
+    bindCopyButtons()
+
+    const video = document.querySelector(".demo-video")
+    const chapters = document.querySelector(".chapters")
+    const buttons = [...chapters.querySelectorAll("button")]
+    function markChapter() {
+      const current = buttons.filter(button => Number(button.dataset.start) <= video.currentTime).pop()
       for (const button of buttons) {
         if (button === current) button.setAttribute("aria-current", "true")
         else button.removeAttribute("aria-current")
