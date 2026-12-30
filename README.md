@@ -6,7 +6,7 @@
 
 Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later, written in [Blood](https://blood-lang.org). Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
 
-**[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg)** · [Website](https://bloodslides.tanmayep.dev) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
+**[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest)** · [Website](https://bloodslides.tanmayep.dev) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
 
 [![Bloodslides 0.2.0 showing slide 2 selected in the Liquid Glass HUD](docs/bloodslides-demo.jpg)](docs/bloodslides-demo.mp4)
 

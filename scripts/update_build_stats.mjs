@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 
 const [dir, path = "docs/index.html"] = process.argv.slice(2)
 const read = name => readFileSync(join(dir, name))
-const { version, notarized, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256 } =
+const { version, installer = `bloodslides-${version}-macos-arm64.dmg`, notarized, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256 } =
   JSON.parse(read("build-stats.json"))
 assert.equal(typeof notarized, "boolean")
 assert.match(version, /^\d+\.\d+\.\d+$/)
@@ -17,7 +17,7 @@ const release = JSON.parse(read("latest.json"))
 const tag = "v" + version
 assert.equal(release.tag_name, tag)
 assert(!release.draft && !release.prerelease)
-const installer = "bloodslides-macos-arm64.dmg"
+assert(installer === `bloodslides-${version}-macos-arm64.dmg` || installer === "bloodslides-macos-arm64.dmg")
 const archive = read(installer)
 assert.equal(archive.length, dmgBytes)
 assert.equal(createHash("sha256").update(archive).digest("hex"), sha256)

@@ -3,15 +3,17 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp dist/appcast.xml dist/bloodslides-macos-arm64.dmg "$tmp"
+cp dist/appcast.xml "$tmp"
 cp docs/index.html "$tmp/index.html"
 version=$(xmllint --xpath 'string(//item/*[local-name()="version"])' "$tmp/appcast.xml")
+installer="bloodslides-${version}-macos-arm64.dmg"
+cp "dist/$installer" "$tmp"
 # Simulate the asset metadata supplied by GitHub for a local build.
-node --input-type=module - "$tmp" "$version" <<'JS'
+node --input-type=module - "$tmp" "$version" "$installer" <<'JS'
 import {createHash} from "node:crypto"
 import {readFileSync, writeFileSync} from "node:fs"
-const [, , dir, version] = process.argv
-const assets = ["appcast.xml", "bloodslides-macos-arm64.dmg"].map(name => ({
+const [, , dir, version, installer] = process.argv
+const assets = ["appcast.xml", installer].map(name => ({
   name, digest: "sha256:" + createHash("sha256").update(readFileSync(dir + "/" + name)).digest("hex")
 }))
 writeFileSync(dir + "/latest.json", JSON.stringify({tag_name:"v" + version, draft:false, prerelease:false, assets}))
@@ -38,7 +40,7 @@ const html = readFileSync(process.argv[2], "utf8")
 const s = JSON.parse(readFileSync(process.argv[3]))
 assert.equal(html.includes("data-signing"), !s.notarized)
 assert.equal(html.split('data-n="version">' + s.version + '<').length, 4)
-assert(html.includes('/download/v' + s.version + '/bloodslides-macos-arm64.dmg"'))
+assert(html.includes('/download/v' + s.version + '/' + s.installer + '"'))
 assert(html.includes('/tag/v' + s.version + '"'))
 assert(html.includes('"softwareVersion": "' + s.version + '"'))
 assert(html.includes('"fileSize": "' + (s.dmgBytes / 1e6).toFixed(2) + 'MB"'))
@@ -55,7 +57,7 @@ reject
 echo "{\"tag_name\":\"v$version\",\"draft\":true}" > "$tmp/latest.json"
 reject
 mv "$tmp/stable" "$tmp/latest.json"
-echo x >> "$tmp/bloodslides-macos-arm64.dmg"
+echo x >> "$tmp/$installer"
 reject
 if node scripts/release_stats.mjs "$tmp" 2>/dev/null; then
     echo "Accepted a DMG with the wrong release digest" >&2

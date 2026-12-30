@@ -2,7 +2,7 @@
 set -eu
 
 VERSION="${VERSION:-0.1.0}"
-DMG_NAME="bloodslides-macos-arm64.dmg"
+DMG_NAME="bloodslides-${VERSION}-macos-arm64.dmg"
 DMG_PATH="dist/${DMG_NAME}"
 
 # 1. Build signed bloodslides.app

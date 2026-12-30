@@ -2,7 +2,8 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'if [ -d "$tmp/mount/bloodslides.app" ]; then hdiutil detach "$tmp/mount"; fi; rm -rf "$tmp"' EXIT
-hdiutil attach -readonly -nobrowse -mountpoint "$tmp/mount" dist/bloodslides-macos-arm64.dmg
+dmg="${1:-$(ls -t dist/bloodslides-*-macos-arm64.dmg dist/bloodslides-macos-arm64.dmg 2>/dev/null | head -n 1)}"
+hdiutil attach -readonly -nobrowse -mountpoint "$tmp/mount" "$dmg"
 app="$tmp/bloodslides.app"
 ditto "$tmp/mount/bloodslides.app" "$app"
 hdiutil detach "$tmp/mount"

@@ -4,7 +4,7 @@ set -eu
 printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || exit 1
 tag="v$VERSION"
 repo=tanmay-e-patil/bloodslides
-asset=bloodslides-macos-arm64.dmg
+asset="bloodslides-${VERSION}-macos-arm64.dmg"
 LOCAL_ONLY=0
 if [ "${1:-}" = --unnotarized ]; then
     SIGN_ID=-

@@ -9,7 +9,7 @@ bloodslides groups macOS windows into virtual workspaces called slides and switc
 - Website: https://bloodslides.tanmayep.dev/
 - GitHub Repository: https://github.com/tanmay-e-patil/bloodslides
 - Latest Release & Release Notes: https://github.com/tanmay-e-patil/bloodslides/releases/latest
-- Direct macOS Download (Apple silicon DMG): https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg
+- Latest macOS Download (Apple silicon DMG): https://github.com/tanmay-e-patil/bloodslides/releases/latest
 - Blood Programming Language: https://blood-lang.org
 
 ## Core Features

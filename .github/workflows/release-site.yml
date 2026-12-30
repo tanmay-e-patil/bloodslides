@@ -39,7 +39,7 @@ jobs:
               exit 0
             fi
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            gh release download "$tag" -D "$tmp" --clobber -p appcast.xml -p bloodslides-macos-arm64.dmg
+            gh release download "$tag" -D "$tmp" --clobber -p appcast.xml -p '*.dmg'
             node scripts/release_stats.mjs "$tmp"
             node scripts/update_build_stats.mjs "$tmp"
             git add docs/index.html

@@ -10,7 +10,9 @@ const dir = process.argv[2]
 const release = JSON.parse(readFileSync(join(dir, "latest.json")))
 assert(!release.draft && !release.prerelease)
 assert.match(release.tag_name, /^v\d+\.\d+\.\d+$/)
-const installer = "bloodslides-macos-arm64.dmg"
+const tagVersion = release.tag_name.slice(1)
+const versioned = `bloodslides-${tagVersion}-macos-arm64.dmg`
+const installer = release.assets.some(a => a.name === versioned) ? versioned : "bloodslides-macos-arm64.dmg"
 const dmg = join(dir, installer)
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim()
 
@@ -45,7 +47,7 @@ try {
     .split("\n").reduce((sum, size) => sum + Number(size), 0)
   const binaryBytes = Number(run("stat", "-f", "%z", binary))
   const libraries = run("otool", "-L", binary).split("\n").length - 1
-  const stats = { version, notarized, bundleBytes, binaryBytes, libraries, ...archive }
+  const stats = { version, installer, notarized, bundleBytes, binaryBytes, libraries, ...archive }
   writeFileSync(join(dir, "build-stats.json"), JSON.stringify(stats, null, 2) + "\n")
 } finally {
   if (mounted) run("hdiutil", "detach", mount)
