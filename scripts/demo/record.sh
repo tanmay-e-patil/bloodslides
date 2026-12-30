@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run from the repository root with Screen Recording enabled (macOS 26+).
 set -euo pipefail
+node scripts/demo/sync_menu.mjs
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 clang -I native -fobjc-arc -O2 -framework WebKit -framework ApplicationServices -framework AVFoundation -framework Carbon -framework Cocoa -framework CoreGraphics -framework IOKit -framework QuartzCore -framework ScreenCaptureKit -framework ServiceManagement -framework CoreMedia scripts/demo/record.m -o "$tmp/record"

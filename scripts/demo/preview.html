@@ -24,8 +24,6 @@ small{display:block;font:1.1cqw Menlo,monospace;letter-spacing:.1cqw;padding:2.7
 .clean .on{background:#ffffffca;color:#14141a}.clean .on span{background:#0001;color:inherit}
 #cue,#menu{position:absolute;background:#15141bd9;backdrop-filter:blur(2cqw);box-shadow:0 .6cqw 2.5cqw #0005;border:1px solid #fff3}
 #cue{bottom:4cqw;left:50%;white-space:nowrap;padding:1cqw 1.8cqw;border-radius:1.3cqw;font-size:2.25cqw;font-weight:600;letter-spacing:-.06cqw}
-#menu{right:13%;top:2.6cqw;border-radius:1cqw;padding:.45cqw;font-size:1.24cqw;width:25cqw}
-#menu div{padding:.44cqw .8cqw;border-radius:.5cqw}.sel{background:#1372ed}
 #out{background:radial-gradient(ellipse at 50% 135%,#930229,transparent 65%),#100b10;display:flex;align-items:center;justify-content:center;font-size:7cqw;font-weight:700;letter-spacing:-.5cqw}
 #out svg{width:11cqw;height:11cqw}#out span{font:1.6cqw Menlo,monospace;letter-spacing:0;margin:3cqw 0 0 2cqw;color:#ff7184}
 footer{display:flex;gap:10px;align-items:center;padding:10px 0;font:12px system-ui;color:var(--foreground,#888)}button{color:inherit;background:none;border:1px solid #8886;border-radius:7px;padding:5px 9px;cursor:pointer}input{flex:1;min-width:20px;accent-color:#ff2544}
@@ -39,9 +37,6 @@ button svg{width:18px;height:18px}
 #status{display:flex;align-items:center;gap:.23cqw;font-weight:600;font-size:1.25cqw}
 #status svg{width:1.85cqw;height:1.85cqw}
 #status.clean svg{filter:grayscale(1) brightness(3)}
-#menu{right:14%;border-radius:1.45cqw;background:#25222ac9;font-size:1.16cqw}
-#menu div{padding:.29cqw .65cqw;line-height:1.45cqw}
-#menu div:nth-child(4),#menu div:nth-child(9){border-bottom:1px solid #fff3;padding-bottom:.45cqw;margin-bottom:.2cqw}
 .slide{height:7.4cqw;border-radius:.6cqw;background:linear-gradient(145deg,#fff2,transparent 38%,#0001 80%,#fff2),#15151b40;backdrop-filter:blur(.32cqw) saturate(1.65);box-shadow:inset 0 .09cqw .15cqw #fffc,inset 0 -.1cqw .18cqw #fffa,0 .15cqw .35cqw #0004}
 .slide.on{background:linear-gradient(150deg,#fff3,transparent 31%,#df001828 85%,#fff2),#db03156b}
 .clean .slide{color:white}.clean .on{background:#ffffff80;color:black}
@@ -52,9 +47,14 @@ button[hidden],#sound .lucide-volume-2,#sound.audible .lucide-volume-x{display:n
 #code img{width:60cqw;min-width:100%}
 #terminal img{width:39.7cqw}
 #terminal{background:#121218}
-#menu{right:14%;top:2.8cqw;width:24cqw;height:30.39cqw;padding:0;border:none;background:none;box-shadow:none;backdrop-filter:none}
-#menu img{position:absolute;width:148.7%;left:-24.35%;top:-19.23%}
-#menu.updates:after{content:'';position:absolute;inset:83.59% 1.8% 10.25%;border-radius:.62cqw;box-shadow:inset 0 0 0 .12cqw #72afff}
+#menu,.submenu{border-radius:1.3cqw;padding:.45cqw;background:#25232ede;backdrop-filter:blur(2cqw) saturate(1.5);border:1px solid #fff3;box-shadow:0 .6cqw 2.5cqw #0005}
+#menu{right:14%;top:2.8cqw;width:21cqw;font:500 1.32cqw/2.46cqw -apple-system,sans-serif}
+#menu hr{border:0;border-top:1px solid #fff3;margin:.42cqw .8cqw}
+.row{position:relative;border-radius:.75cqw;padding:0 .8cqw 0 2.3cqw;display:flex;justify-content:space-between}
+.row.checked:before{content:'✓';position:absolute;left:.65cqw}
+.row.selected{background:#136bf3}
+.row.disabled{opacity:.42}
+.submenu{position:absolute;right:calc(100% + .4cqw);top:-.5cqw;width:15.8cqw;color:white}
 </style>
 <div id="movie"><div id="cam">
 <div class="page"><div class="w" id="code"><img src="captures/editor.png"></div></div>
@@ -77,7 +77,7 @@ button[hidden],#sound .lucide-volume-2,#sound.audible .lucide-volume-x{display:n
   </g>
 </svg>
 <span id="number"></span>　 ◉　 ◒　 ▰　　 Tue 9:41 AM</span></div>
-<div id="hud"></div><div id="menu"><img src="captures/take0.png"><img src="captures/take1.png"><img src="captures/take2.png"><img src="captures/take3.png"><img src="captures/take4.png"></div></div><div id="cue"></div><div id="out"><svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<div id="hud"></div><div id="menu"></div></div><div id="cue"></div><div id="out"><svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
   <defs>
     <linearGradient id="base" x2="0" y2="1">
       <stop stop-color="#321921"/>
@@ -185,14 +185,40 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
   <path d="M3 3v5h5" />
 </svg></button></footer>
+<script src="menu.js"></script>
 <script>
 const $=id=>document.getElementById(id), pages=[...document.querySelectorAll('.page')],hud=$('hud')
 hud.innerHTML=[1,2,3,4].map(n=>'<div class="slide"><span>'+n+'</span></div>').join('')
-const cuts=[[0,0],[1.55,1],[5.15,2],[6.12,3],[7.12,2],[7.7,1],[8.28,0],[10.05,1],[19.1,0],[21.1,1],[24,2],[24.48,3],[24.96,2],[25.44,1],[26.4,0]]
+const menu=$('menu')
+function menuRow(parent,title,shortcut=''){
+ const row=document.createElement('div')
+ row.className='row'
+ row.append(title)
+ const key=document.createElement('span')
+ key.textContent=shortcut
+ row.append(key)
+ parent.append(row)
+ return row
+}
+const slides=pages.map((_,i)=>menuRow(menu,demoMenu.slide.replace('%@',i+1)))
+let toggle,theme,submenu,choices
+for(const item of demoMenu.rows){
+ if(!item){menu.append(document.createElement('hr'));continue}
+ const row=menuRow(menu,item.title,item.themes?'‹':item.shortcut)
+ if(item.resume) toggle={row,...item}
+ if(item.themes){
+  theme=row
+  submenu=document.createElement('div')
+  submenu.className='submenu'
+  theme.append(submenu)
+  choices=item.themes.map(name=>menuRow(submenu,name))
+ }
+}
+const cuts=[[0,0],[1.55,1],[5.15,2],[6.12,3],[7.12,2],[7.7,1],[8.28,0],[10.05,1],[23.32,2],[24.12,3],[24.85,2],[25.42,1]]
 function draw(t){
  const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x),step=(a,d=.38)=>ease((t-a)/d),pulse=(a,b,d)=>step(a,d)-step(b,d)
  const k=cuts.findLastIndex(c=>c[0]<=t),[at,s]=cuts[k],prev=cuts[Math.max(0,k-1)][1],lift=step(at,.18)
- const zoom=1.62*pulse(2.35,4.38,.65)+1.65*pulse(12.94,15.1,.4),m=pulse(15.34,16.72,.4)+pulse(17.91,18.65,.34)+pulse(19.85,20.8,.3)+pulse(21.94,23.58,.36)
+ const zoom=1.62*pulse(2.35,4.38,.65)+1.65*pulse(12.94,15.1,.4),m=pulse(15.34,16.72,.4)+pulse(17.91,18.65,.34)+pulse(19,20.1,.28)+pulse(21,22.1,.28)
  $('cam').style.transform='translate('+(-22*m)+'%,'+(14*zoom+10.6*m)+'%) scale('+(1+zoom+.52*m)+')'
  const pause=pulse(16.68,18.56,.35),move=pulse(9.22,26.5),wide=pulse(11,12.14,.36),mono=pulse(12.32,13.46,.37)
  // Parked windows return immediately. Only the HUD and layout changes animate.
@@ -204,17 +230,28 @@ function draw(t){
  const x=pos(t>=9.42&&t<26.5?1:0)*102
  $('terminal').style.cssText='left:'+(63+14*wide+36*mono-17*loose+x*(1-pause)+pause*(-20+10*step(17.1)))+'%;top:'+(4.3+10*loose+pause*6)+'cqw;height:'+(49.9-16*loose-10*pause)+'cqw;opacity:'+(1-pulse(9.22,9.72,.2))
  $('app').textContent='●　　 '+['Code','Studio','Safari','Music'][s]+'　　 File　 Edit　 View　 Window　 Help'
- hud.style.opacity=k===0||t>26||pause||m?0:t>=12.95&&t<15.4?pulse(12.95,15.19,.14):1-step(at+(k===1?3.15:.9),.22)
- hud.className=t>=13.43&&t<14.44?'clean':''
+ hud.style.opacity=k===0||t>26||pause||m?0:t>=20&&t<23?pulse(20.15,22.78,.21):t>=12.95&&t<15.4?pulse(12.95,15.19,.14):1-step(at+(k===1?3.15:.9),.22)
+ hud.style.transform='translate(-50%,-50%) scale('+(1+1.05*pulse(20.1,22.81,.22))+')'
+ const clean=t>=20.1&&t<22.1
+ hud.className=clean?'clean':''
  ;[...hud.children].forEach((h,i)=>{h.className='slide'+(i===s?' on':'');h.style.zIndex=4-Math.abs(i-s);h.style.transform='translateY('+(-19*((i===prev?1-lift:0)+(i===s?lift:0)))+'%)'})
- const disabled=t>16.68&&t<18.56
+ const disabled=t>=16.68&&t<18.56
  $('number').textContent=disabled?'Off':s+1
  $('status').className=hud.className
- const take=t<16.7?0:t<19?1:t<20.5?2:t<21.9?3:4
- $('menu').style.opacity=m
- ;[...$('menu').children].forEach((img,i)=>img.style.visibility=i===take?'visible':'hidden')
- $('menu').classList.toggle('updates',take===4)
- const cues=[[.15,1.32,'Take control.'],[1.4,2.45,'⌥ 2'],[2.62,4.72,'Liquid Glass  ·  macOS 26'],[5,6.95,'● ● ●　 Swipe left'],[7,7.56,'⌥ 3'],[7.57,8.16,'⌥ 2'],[8.17,8.9,'⌥ 1'],[9,9.94,'⌥ ⇧ 2'],[9.95,10.85,'⌥ 2'],[10.9,12.18,'⌥ ='],[12.25,13.32,'Monocle'],[13.43,14.4,'Clean'],[14.44,15.39,'Blood'],[15.55,17.85,'Pause anytime.'],[18,19.72,'Resume in a click.'],[19.93,21.91,'Screen Recording is optional.'],[22,23.98,'Automatic updates.']]
+ menu.style.opacity=m
+ slides.forEach((row,i)=>{
+  row.classList.toggle('checked',i===s)
+  row.classList.toggle('disabled',disabled)
+ })
+ toggle.row.firstChild.data=disabled?toggle.resume:toggle.title
+ toggle.row.classList.toggle('selected',t<16.68||(t>=17.91&&t<18.56))
+ theme.classList.toggle('selected',t>=19)
+ submenu.hidden=t<19
+ choices.forEach((row,i)=>{
+  row.classList.toggle('checked',i===Number(clean))
+  row.classList.toggle('selected',(i===1&&t<20.1)||(i===0&&t>=21&&t<22.1))
+ })
+ const cues=[[.15,1.32,'Take control.'],[1.4,2.45,'⌥ 2'],[2.62,4.72,'Liquid Glass  ·  macOS 26'],[5,6.95,'● ● ●　 Swipe left'],[7,7.56,'⌥ 3'],[7.57,8.16,'⌥ 2'],[8.17,8.9,'⌥ 1'],[9,9.94,'⌥ ⇧ 2'],[9.95,10.85,'⌥ 2'],[10.9,12.18,'⌥ ='],[12.25,13.32,'Monocle'],[13.43,15.22,'Slide 2'],[15.55,17.85,'Pause anytime.'],[18,18.98,'Resume in a click.'],[19.15,20.94,'Clean'],[21.12,22.96,'Blood'],[23,25.68,'● ● ●　 Three-finger swipe']]
  const [a,b,label]=cues.find(([a,b])=>t>=a&&t<b)||[0,0,''],alpha=pulse(a,b-.12,.12)
  $('cue').style.left=(50-26*m)+"%";$('cue').textContent=label;$('cue').style.opacity=alpha;$('cue').style.transform='translate(-50%,'+((1-alpha)*25)+'%)'
  $('out').style.opacity=pulse(25.92,27.61,.39);$('out').style.transform='scale('+(1.1-.1*step(25.92,.6))+')'

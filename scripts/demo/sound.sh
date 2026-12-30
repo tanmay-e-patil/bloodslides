@@ -16,13 +16,13 @@ cue() {
     mix+="[$1:a]$2,volume=$3dB,adelay=$4:all=1[s$count];"
     count=$((count+1))
 }
-for t in 1550 5150 6120 7120 7700 8280 10050 19100 21100 24000 24480 24960 25440; do
+for t in 1550 5150 6120 7120 7700 8280 10050 23320 24120 24850 25420; do
     cue 1 anull 9 "$t"
 done
-for t in 9200 11000 12320 16680 18560 20500; do
+for t in 9200 11000 12320 16680 18560; do
     cue 1 'atrim=duration=0.095,highpass=f=900,afade=t=out:st=0.04:d=0.055' 5 "$t"
 done
-for t in 720 13910 14780 26120; do
+for t in 720 20580 22440 26120; do
     cue 2 anull 9 "$t"
 done
 for ((i=0;i<count;i++)); do mix+="[s$i]"; done
