@@ -64,5 +64,5 @@ if [ -f "$notes" ]; then
 else
     set -- --generate-notes "$@"
 fi
-gh release create "$tag" "dist/$asset" dist/appcast.xml dist/build-stats.json --repo "$repo" \
+gh release create "$tag" "dist/$asset" dist/appcast.xml --repo "$repo" \
     --target "$(git rev-parse HEAD)" --title "bloodslides $VERSION" "$@"

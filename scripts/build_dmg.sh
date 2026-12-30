@@ -46,9 +46,4 @@ bundle_mb=$(awk -v b="$app_bytes" 'BEGIN { printf "%.2f", b / 1000000 }')
 binary_mb=$(awk -v b="$bin_bytes" 'BEGIN { printf "%.2f", b / 1000000 }')
 dmg_mb=$(awk -v b="$dmg_bytes" 'BEGIN { printf "%.2f", b / 1000000 }')
 
-# Keep measurements with the exact artifacts, including for draft releases.
-if [ "${WITH_UPDATER:-0}" = 1 ]; then
-    node scripts/release_stats.mjs "$VERSION" "$app_bytes" "$bin_bytes" "$libs_count"
-fi
-
 echo "Built $DMG_PATH (version=$VERSION, app=${bundle_mb} MB, binary=${binary_mb} MB, dmg=${dmg_mb} MB, libs=${libs_count})"
