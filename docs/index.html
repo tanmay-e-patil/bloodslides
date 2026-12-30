@@ -1186,13 +1186,55 @@
 
     for (const button of document.querySelectorAll("a.btn")) {
       button.addEventListener("click", () => {
-        track("dmg_download", { version, href: button.href, placement: button.closest("footer") ? "footer" : "hero" })
+        track("dmg_download_clicked", { version, href: button.href, placement: button.closest("footer") ? "footer" : "hero" })
+      })
+    }
+    for (const link of document.querySelectorAll('a[href^="https://github.com/"]:not(.btn)')) {
+      link.addEventListener("click", () => {
+        const placement = link.closest("header") ? "header"
+          : link.closest("footer") ? "footer"
+          : link.closest("#install") ? "install"
+          : "hero"
+        track("github_click", {
+          label: link.textContent.replace(/\s*\u2197\s*$/, "").trim(),
+          href: link.href,
+          placement,
+          version
+        })
       })
     }
     document.querySelector("#install .copy-button").addEventListener("click", () => {
       track("copy_install_command", { version })
     })
     bindCopyButtons()
+
+    for (const details of document.querySelectorAll(".faq details")) {
+      details.addEventListener("toggle", () => {
+        if (!details.open) return
+        const question = details.querySelector("summary")?.textContent.trim() || ""
+        track("faq_opened", { question, version })
+      })
+    }
+
+    const viewedSections = [
+      [document.querySelector("#setup"), "setup_viewed"],
+      [document.querySelector(".shortcuts"), "shortcuts_viewed"]
+    ].filter(([el]) => el)
+    if (viewedSections.length && "IntersectionObserver" in window) {
+      const sectionEvents = new Map(viewedSections)
+      const sectionObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const eventName = sectionEvents.get(entry.target)
+          if (eventName) {
+            track(eventName, { version })
+            sectionEvents.delete(entry.target)
+          }
+          sectionObserver.unobserve(entry.target)
+        }
+      }, { threshold: 0.3 })
+      for (const [el] of viewedSections) sectionObserver.observe(el)
+    }
 
     const video = document.querySelector(".demo-video")
     const chapters = document.querySelector(".chapters")
@@ -1216,7 +1258,21 @@
     video.addEventListener("play", () => {
       track("demo_play", { version })
     }, { once: true })
-    video.addEventListener("timeupdate", markChapter)
+    let demoHalfTracked = false
+    video.addEventListener("timeupdate", () => {
+      markChapter()
+      if (!demoHalfTracked && !video.paused && video.duration > 0 && video.currentTime / video.duration >= 0.5) {
+        demoHalfTracked = true
+        track("demo_50_percent", { version })
+      }
+    })
+    video.addEventListener("ended", () => {
+      if (!demoHalfTracked) {
+        demoHalfTracked = true
+        track("demo_50_percent", { version })
+      }
+      track("demo_completed", { version })
+    }, { once: true })
     const timeMatch = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/)
     if (timeMatch) {
       const start = Number(timeMatch[1])
@@ -1229,11 +1285,18 @@
 
     const downloadsEl = document.querySelector("[data-downloads]")
     if (downloadsEl) {
-      const cacheKey = "bloodslides:downloads"
+      const cacheKey = "bloodslides:downloads:since-v0.2.2"
+      // Earlier DMGs also served Sparkle updates and website CI.
+      function countsTowardDownloads(release) {
+        const tag = /^v(\d+)\.(\d+)\.(\d+)$/.exec(release.tag_name)
+        if (!tag || release.draft || release.prerelease) return false
+        const [, major, minor, patch] = tag.map(Number)
+        return major > 0 || minor > 2 || (minor === 2 && patch >= 2)
+      }
       const showDownloads = (count) => {
-        if (!Number.isFinite(count) || count <= 0) return
+        if (!Number.isFinite(count) || count < 100) return
         const formatted = new Intl.NumberFormat().format(count)
-        downloadsEl.textContent = ` \u00b7 ${formatted} ${count === 1 ? "download" : "downloads"}`
+        downloadsEl.textContent = ` \u00b7 ${formatted} downloads`
         downloadsEl.hidden = false
       }
       let cached = null
@@ -1244,20 +1307,27 @@
       if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
         showDownloads(cached.count)
       } else {
-        fetch("https://api.github.com/repos/tanmay-e-patil/bloodslides/releases?per_page=100", {
-          headers: { Accept: "application/vnd.github+json" }
-        })
-          .then((res) => (res.ok ? res.json() : Promise.reject()))
-          .then((releases) => {
-            if (!Array.isArray(releases)) return
-            let total = 0
+        async function countDownloads() {
+          let total = 0
+          for (let page = 1; ; page++) {
+            const res = await fetch(`https://api.github.com/repos/tanmay-e-patil/bloodslides/releases?per_page=100&page=${page}`, {
+              headers: { Accept: "application/vnd.github+json" }
+            })
+            if (!res.ok) throw new Error("Unable to load release statistics")
+            const releases = await res.json()
             for (const release of releases) {
+              if (!countsTowardDownloads(release)) continue
               for (const asset of release.assets || []) {
-                if (typeof asset.name === "string" && asset.name.endsWith(".dmg") && Number.isFinite(asset.download_count)) {
+                if (asset.name?.endsWith(".dmg") && Number.isFinite(asset.download_count)) {
                   total += asset.download_count
                 }
               }
             }
+            if (!res.headers.get("Link")?.includes('rel="next"')) return total
+          }
+        }
+        countDownloads()
+          .then((total) => {
             showDownloads(total)
             try {
               sessionStorage.setItem(cacheKey, JSON.stringify({ count: total, at: Date.now() }))

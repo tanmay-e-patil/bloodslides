@@ -6,7 +6,7 @@
 
 Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later, written in [Blood](https://blood-lang.org). Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
 
-**[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest)** · [Website](https://bloodslides.tanmayep.dev) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
+**[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest)** · [Website](https://bloodslides.tanmayep.dev?utm_source=github&utm_medium=readme) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
 
 [![Bloodslides showing slide 2 selected in the Liquid Glass HUD](docs/bloodslides-demo.jpg)](docs/bloodslides-demo.mp4)
 
@@ -89,6 +89,14 @@ sh scripts/build_app.sh && open bloodslides.app
 ```
 
 Local development builds omit the automatic updater.
+
+## Release checks
+
+Maintainers with the Sparkle signing key can run `VERSION=0.2.2 sh scripts/release.sh --local` to test packaging without publishing. Use the intended version for each build. Run `node scripts/test_downloads.mjs` to test the website counter offline.
+
+The release script verifies the app inside the DMG and packages that same app as `bloodslides-update.zip` for Sparkle. It signs the update and feed, checks the website rendering, and publishes both archives alongside `appcast.xml` and `build-stats.json`. The Ubuntu website workflow checks sizes and SHA-256 digests against GitHub release metadata without downloading either archive. Website sync requires a release with all four assets.
+
+The website counts GitHub DMG downloads for stable releases starting with v0.2.2, when Sparkle and CI stopped downloading the installer. The counter appears at 100 downloads and caches the total in the browser tab for ten minutes. Repeat downloads still count.
 
 ## License
 

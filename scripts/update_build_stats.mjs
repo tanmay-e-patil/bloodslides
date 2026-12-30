@@ -5,10 +5,10 @@ import assert from "node:assert/strict"
 
 const [dir, path = "docs/index.html"] = process.argv.slice(2)
 const read = name => readFileSync(join(dir, name))
-const { version, installer = `bloodslides-${version}-macos-arm64.dmg`, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256 } =
+const { version, installer, bundleBytes, binaryBytes, libraries: libs, dmgBytes, sha256, updateBytes, updateSha256 } =
   JSON.parse(read("build-stats.json"))
 assert.match(version, /^\d+\.\d+\.\d+$/)
-for (const n of [bundleBytes, binaryBytes, libs, dmgBytes]) {
+for (const n of [bundleBytes, binaryBytes, libs, dmgBytes, updateBytes]) {
   assert(Number.isSafeInteger(n) && n > 0, "Invalid release measurement")
 }
 assert(bundleBytes >= binaryBytes)
@@ -16,16 +16,30 @@ const release = JSON.parse(read("latest.json"))
 const tag = "v" + version
 assert.equal(release.tag_name, tag)
 assert(!release.draft && !release.prerelease)
-assert(installer === `bloodslides-${version}-macos-arm64.dmg` || installer === "bloodslides-macos-arm64.dmg")
-const archive = read(installer)
-assert.equal(archive.length, dmgBytes)
-assert.equal(createHash("sha256").update(archive).digest("hex"), sha256)
+assert.equal(installer, `bloodslides-${version}-macos-arm64.dmg`)
+const update = "bloodslides-update.zip"
+function verify(name, size, hash) {
+  const asset = release.assets.find(a => a.name === name)
+  assert(asset, "Missing asset " + name)
+  assert.match(hash, /^[a-f0-9]{64}$/)
+  assert.equal(asset.size, size, name + " size mismatch")
+  assert.equal(asset.digest, "sha256:" + hash, name + " digest mismatch")
+}
+for (const name of ["appcast.xml", "build-stats.json"]) {
+  const data = read(name)
+  verify(name, data.length, createHash("sha256").update(data).digest("hex"))
+}
+verify(installer, dmgBytes, sha256)
+verify(update, updateBytes, updateSha256)
 const root = "https://github.com/tanmay-e-patil/bloodslides/releases"
 const download = root + "/download/" + tag + "/" + installer
 const feed = read("appcast.xml").toString()
 assert(feed.includes("<sparkle:version>" + version + "</sparkle:version>"))
-assert(feed.includes('url="' + download + '"') && feed.includes('length="' + dmgBytes + '"'))
-assert(feed.includes("sparkle:edSignature=") && feed.includes("sparkle-signatures:"))
+const enclosures = feed.match(/<enclosure\b[^>]*>/g)
+assert.equal(enclosures?.length, 1)
+assert(enclosures[0].includes(`url="${root}/download/${tag}/${update}"`))
+assert(enclosures[0].includes(`length="${updateBytes}"`))
+assert(enclosures[0].includes("sparkle:edSignature=") && feed.includes("sparkle-signatures:"))
 
 const mb = n => (n / 1e6).toFixed(2)
 const sizes = { bundle: mb(bundleBytes), binary: mb(binaryBytes), dmg: mb(dmgBytes) }

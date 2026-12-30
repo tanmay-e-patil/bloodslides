@@ -39,8 +39,10 @@ export LOCAL_ONLY SIGN_ID VERSION WITH_UPDATER=1 BLOODSLIDES_SIGN_IDENTITY="$SIG
 sh scripts/build_dmg.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp "dist/$asset" "$tmp/"
-notes="$tmp/${asset%.dmg}.html"
+node scripts/release_stats.mjs dist "$VERSION"
+update=bloodslides-update.zip
+cp "dist/$update" "$tmp/"
+notes="$tmp/${update%.zip}.html"
 if [ "$SIGN_ID" = "-" ]; then
     cat releases/unnotarized.html > "$notes"
 fi
@@ -52,17 +54,17 @@ fi
     --link "https://github.com/$repo/releases/tag/$tag" "$tmp"
 "$sdk/bin/sign_update" --account "$account" --verify "$tmp/appcast.xml"
 sig=$(xmllint --xpath 'string(//enclosure/@*[local-name()="edSignature"])' "$tmp/appcast.xml")
-"$sdk/bin/sign_update" --account "$account" --verify "dist/$asset" "$sig"
+"$sdk/bin/sign_update" --account "$account" --verify "dist/$update" "$sig"
 cp "$tmp/appcast.xml" dist/appcast.xml
+sh scripts/test_release_site.sh
 if [ "$LOCAL_ONLY" = 1 ]; then
-    echo "Local only. Verified dist/$asset and dist/appcast.xml"
+    echo "Local only. Verified installer, update, appcast and website metadata"
     exit 0
 fi
-sh scripts/test_release_site.sh
 if [ -f "$notes" ]; then
     set -- --notes-file "$notes" "$@"
 else
     set -- --generate-notes "$@"
 fi
-gh release create "$tag" "dist/$asset" dist/appcast.xml --repo "$repo" \
+gh release create "$tag" "dist/$asset" "dist/$update" dist/appcast.xml dist/build-stats.json --repo "$repo" \
     --target "$(git rev-parse HEAD)" --title "bloodslides $VERSION" "$@"

@@ -3,26 +3,26 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp dist/appcast.xml "$tmp"
+cp dist/appcast.xml dist/build-stats.json "$tmp/"
 cp docs/index.html "$tmp/index.html"
 version=$(xmllint --xpath 'string(//item/*[local-name()="version"])' "$tmp/appcast.xml")
-installer=$(basename "$(xmllint --xpath 'string(//item/enclosure/@url)' "$tmp/appcast.xml")")
-case "$installer" in
-    "bloodslides-$version-macos-arm64.dmg"|bloodslides-macos-arm64.dmg) ;;
-    *) exit 1 ;;
-esac
-cp "dist/$installer" "$tmp"
+installer="bloodslides-$version-macos-arm64.dmg"
+ditto -x -k dist/bloodslides-update.zip "$tmp/update"
+app="$tmp/update/bloodslides.app"
+codesign --verify --deep --strict "$app"
+test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$version"
+
 # Simulate the asset metadata supplied by GitHub for a local build.
 node --input-type=module - "$tmp" "$version" "$installer" <<'JS'
 import {createHash} from "node:crypto"
 import {readFileSync, writeFileSync} from "node:fs"
 const [, , dir, version, installer] = process.argv
-const assets = ["appcast.xml", installer].map(name => ({
-  name, digest: "sha256:" + createHash("sha256").update(readFileSync(dir + "/" + name)).digest("hex")
-}))
+const assets = ["appcast.xml", "build-stats.json", installer, "bloodslides-update.zip"].map(name => {
+  const bytes = readFileSync("dist/" + name)
+  return {name, size: bytes.length, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex")}
+})
 writeFileSync(dir + "/latest.json", JSON.stringify({tag_name:"v" + version, draft:false, prerelease:false, assets}))
 JS
-node scripts/release_stats.mjs "$tmp"
 render() {
     node scripts/update_build_stats.mjs "$tmp" "$tmp/index.html"
 }
@@ -62,11 +62,11 @@ echo '{"tag_name":"v0.0.0"}' > "$tmp/latest.json"
 reject
 echo "{\"tag_name\":\"v$version\",\"draft\":true}" > "$tmp/latest.json"
 reject
-mv "$tmp/stable" "$tmp/latest.json"
-echo x >> "$tmp/$installer"
-reject
-if node scripts/release_stats.mjs "$tmp" 2>/dev/null; then
-    echo "Accepted a DMG with the wrong release digest" >&2
-    exit 1
-fi
+for asset in "$installer" bloodslides-update.zip appcast.xml build-stats.json; do
+    node -e 'const fs = require("node:fs")
+      const release = JSON.parse(fs.readFileSync(process.argv[1]))
+      release.assets.find(a => a.name === process.argv[2]).digest = "sha256:" + "0".repeat(64)
+      console.log(JSON.stringify(release))' "$tmp/stable" "$asset" > "$tmp/latest.json"
+    reject
+done
 echo "Website release sync passed"
