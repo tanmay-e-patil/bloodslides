@@ -2,3 +2,8 @@
 /bloodslides.app/
 /.blood/
 /dist/
+
+# Local demo exports. The optimized site assets live in docs/.
+/scripts/demo/preview.mp4
+/scripts/demo/hero.mp4
+/scripts/demo/poster*.jpg

@@ -1,0 +1,281 @@
+<!doctype html><meta charset="utf-8"><title>bloodslides 0.2.0 • Motion study</title>
+<style>
+body{margin:0}*{box-sizing:border-box}#movie{position:relative;overflow:hidden;aspect-ratio:16/9;border-radius:14px;container-type:inline-size;color:white;background:#110a10;font:500 14px -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+#movie *{box-sizing:border-box}#cam,.page,#out{position:absolute;inset:0;overflow:hidden}#cam{background:radial-gradient(ellipse at 80% 125%,#ff6540,transparent 48%),linear-gradient(145deg,#160822 14%,#90011e 40%,#ff1238 41%,#52001d 59%,#190c24 60%);transform-origin:50% 20%}
+#bar{display:flex;justify-content:space-between;background:#15091780;padding:.55cqw 1.5cqw;font-size:1.16cqw}
+.w{position:absolute;top:4.3cqw;left:2%;width:96%;height:49.9cqw;border-radius:1.2cqw;overflow:hidden;background:#191920;box-shadow:0 1cqw 3cqw #09021380,inset 0 0 0 .1cqw #ffffff38;font-size:1.25cqw}
+.top{padding:1cqw;background:#ffffff09;text-align:center;color:#aaaab6;font-size:1.13cqw;border-bottom:1px solid #8882}
+.top:before{content:"";position:absolute;left:1.3cqw;top:1.3cqw;width:.9cqw;height:.9cqw;border-radius:100%;background:#ff6259;box-shadow:1.5cqw 0 #ffbf40,3cqw 0 #2ad253}
+pre{font:1.32cqw/1.73 Menlo,monospace;padding:1.8cqw;color:#ded9ee;margin:0}i{color:#f795bb;font-style:normal}b{color:#8de4c0}em{color:#a499ff;font-style:normal}
+#code{width:60%}#terminal{left:63%;width:35%;background:#111116}#terminal pre{font-size:1.12cqw}
+.art{position:relative;overflow:hidden;background:radial-gradient(ellipse at 24% 90%,#ff3813,transparent 61%),#36021d;height:100%;isolation:isolate}
+.art:before,.art:after{content:"";position:absolute;inset:-65% -15% -30% 39%;border-radius:50%;transform:rotate(33deg);background:repeating-radial-gradient(ellipse at 50% 50%,#230015 0%,#dd0426 6%,#ff7959 7%,#ff102d 7.4%,#60001b 9%);z-index:-1}
+.art:after{inset:46% -50% -110% -10%;transform:rotate(-19deg)}
+.big{font-size:10cqw;font-weight:750;letter-spacing:-.75cqw;line-height:.87;padding:3cqw}
+small{display:block;font:1.1cqw Menlo,monospace;letter-spacing:.1cqw;padding:2.7cqw 3cqw 0}
+#design .art{margin:2cqw auto;width:73%;height:84%}
+#paper{background:#f8f3e7;color:#1e211b}#paper .top{color:#555}#paper .big{font:italic 7.8cqw/.9 Georgia;letter-spacing:-.48cqw}
+#orb{position:absolute;right:5%;top:18%;width:38cqw;height:38cqw;border-radius:50%;background:repeating-radial-gradient(ellipse at 32% 25%,#202a21 0 .18cqw,transparent .2cqw .65cqw),#dfec77}
+#hud{position:absolute;display:flex;left:50%;top:21%;transform:translate(-50%,-50%);filter:drop-shadow(0 .7cqw 1cqw #0006)}
+.slide{width:4cqw;height:7.4cqw;margin:0 -.4cqw;border-radius:.52cqw;background:linear-gradient(140deg,#ffffff4a,transparent 50%),#181824aa;backdrop-filter:blur(.7cqw);border:.1cqw solid #ffffff8a;box-shadow:inset 0 .1cqw .18cqw #fffa,0 .3cqw .65cqw #0005;text-align:center;color:#ff3242}
+.slide span{display:block;margin:.35cqw;background:#ffffff30;color:white;font:600 1.5cqw/2.5cqw Arial;border-radius:.25cqw}
+.slide:after{content:"";display:block;margin:1.4cqw auto;width:.8cqw;height:.8cqw;border-radius:100%;background:currentColor}
+.slide.on{background:linear-gradient(155deg,#ff607eaa,#e60027bb 53%,#ff345580);z-index:2;color:white;border-color:#fffc}
+.clean .on{background:#ffffffca;color:#14141a}.clean .on span{background:#0001;color:inherit}
+#cue,#menu{position:absolute;background:#15141bd9;backdrop-filter:blur(2cqw);box-shadow:0 .6cqw 2.5cqw #0005;border:1px solid #fff3}
+#cue{bottom:4cqw;left:50%;white-space:nowrap;padding:1cqw 1.8cqw;border-radius:1.3cqw;font-size:2.25cqw;font-weight:600;letter-spacing:-.06cqw}
+#menu{right:13%;top:2.6cqw;border-radius:1cqw;padding:.45cqw;font-size:1.24cqw;width:25cqw}
+#menu div{padding:.44cqw .8cqw;border-radius:.5cqw}.sel{background:#1372ed}
+#out{background:radial-gradient(ellipse at 50% 135%,#930229,transparent 65%),#100b10;display:flex;align-items:center;justify-content:center;font-size:7cqw;font-weight:700;letter-spacing:-.5cqw}
+#out svg{width:11cqw;height:11cqw}#out span{font:1.6cqw Menlo,monospace;letter-spacing:0;margin:3cqw 0 0 2cqw;color:#ff7184}
+footer{display:flex;gap:10px;align-items:center;padding:10px 0;font:12px system-ui;color:var(--foreground,#888)}button{color:inherit;background:none;border:1px solid #8886;border-radius:7px;padding:5px 9px;cursor:pointer}input{flex:1;min-width:20px;accent-color:#ff2544}
+
+button{padding:6px;display:grid;place-items:center;border:none}
+button:hover{background:#8882}
+button svg{width:18px;height:18px}
+#play .lucide-play,#play.stopped .lucide-pause{display:none}
+#play.stopped .lucide-play{display:block}
+#bar{align-items:center;height:2.65cqw;padding-block:0}
+#status{display:flex;align-items:center;gap:.23cqw;font-weight:600;font-size:1.25cqw}
+#status svg{width:1.85cqw;height:1.85cqw}
+#status.clean svg{filter:grayscale(1) brightness(3)}
+#menu{right:14%;border-radius:1.45cqw;background:#25222ac9;font-size:1.16cqw}
+#menu div{padding:.29cqw .65cqw;line-height:1.45cqw}
+#menu div:nth-child(4),#menu div:nth-child(9){border-bottom:1px solid #fff3;padding-bottom:.45cqw;margin-bottom:.2cqw}
+.slide{height:7.4cqw;border-radius:.6cqw;background:linear-gradient(145deg,#fff2,transparent 38%,#0001 80%,#fff2),#15151b40;backdrop-filter:blur(.32cqw) saturate(1.65);box-shadow:inset 0 .09cqw .15cqw #fffc,inset 0 -.1cqw .18cqw #fffa,0 .15cqw .35cqw #0004}
+.slide.on{background:linear-gradient(150deg,#fff3,transparent 31%,#df001828 85%,#fff2),#db03156b}
+.clean .slide{color:white}.clean .on{background:#ffffff80;color:black}
+button[hidden],#sound .lucide-volume-2,#sound.audible .lucide-volume-x{display:none}#sound.audible .lucide-volume-2{display:block}
+
+#code img,#terminal img{display:block;width:100%;height:auto}
+#code{background:#1e1e1e}
+#code img{width:60cqw;min-width:100%}
+#terminal img{width:39.7cqw}
+#terminal{background:#121218}
+#menu{right:14%;top:2.8cqw;width:24cqw;height:30.39cqw;padding:0;border:none;background:none;box-shadow:none;backdrop-filter:none}
+#menu img{position:absolute;width:148.7%;left:-24.35%;top:-19.23%}
+#menu.updates:after{content:'';position:absolute;inset:83.59% 1.8% 10.25%;border-radius:.62cqw;box-shadow:inset 0 0 0 .12cqw #72afff}
+</style>
+<div id="movie"><div id="cam">
+<div class="page"><div class="w" id="code"><img src="captures/editor.png"></div></div>
+<div class="page"><div class="w" id="design"><div class="top">◈　Studio　　 /　　 Orbit — Poster 01　　 ·　　 84%</div><div class="art"><small>01　 /　 VISUAL STUDIES</small><div class="big">Orbit<br>Studio.</div></div></div></div>
+<div class="page"><div class="w" id="paper"><div class="top">‹　　 ›　　　　　　　　　　　　○　 journal.studio　　　　　　　　　　　　↻</div><small>FORM　 /　 JOURNAL　　　　　　　　　　 ISSUE 08</small><div class="big">A study<br>in circular<br>motion.</div><small>ESSAYS　　 06 MIN READ　 ↗</small><div id="orb"></div></div></div>
+<div class="page"><div class="w" style="background:linear-gradient(130deg,#292555,#121124)"><div class="top">Now Playing</div><div class="art" style="float:left;margin:5cqw;width:35cqw;height:35cqw;filter:hue-rotate(270deg)"></div><div style="margin-top:15cqw;font-size:5cqw;letter-spacing:-.3cqw">Night Drive</div><br>Studio Radio　 •　 Vol. 04<br><br><br>━━━━━━━─────────────<br><br>　　　 ◀◀　　 ▶　　 ▶▶</div></div>
+<div class="w" id="terminal"><img src="captures/tall.png"></div>
+<div id="bar"><span id="app"></span><span id="status"><svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="statusBase" x2="0" y2="1">
+      <stop stop-color="#321921"/>
+      <stop offset="1" stop-color="#100d10"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="108" height="108" rx="25" fill="url(#statusBase)"/>
+  <g fill="#ff000f">
+    <path d="M43 44q0-5 6-5h30q6 0 6 5Z"/>
+    <path d="M37 54q0-6 7-6h40q7 0 7 6Z"/>
+    <rect x="31" y="58" width="66" height="33" rx="10"/>
+  </g>
+</svg>
+<span id="number"></span>　 ◉　 ◒　 ▰　　 Tue 9:41 AM</span></div>
+<div id="hud"></div><div id="menu"><img src="captures/take0.png"><img src="captures/take1.png"><img src="captures/take2.png"><img src="captures/take3.png"><img src="captures/take4.png"></div></div><div id="cue"></div><div id="out"><svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#321921"/>
+      <stop offset="1" stop-color="#100d10"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="108" height="108" rx="25" fill="url(#base)"/>
+  <g fill="#ff000f">
+    <path d="M43 44q0-5 6-5h30q6 0 6 5Z"/>
+    <path d="M37 54q0-6 7-6h40q7 0 7 6Z"/>
+    <rect x="31" y="58" width="66" height="33" rx="10"/>
+  </g>
+</svg>
+bloodslides<span>0.2.0</span></div></div>
+<footer><!--
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+-->
+<button id="play" title="Pause" aria-label="Pause"><svg
+  class="lucide lucide-pause"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="14" y="4" width="4" height="16" rx="1" />
+  <rect x="6" y="4" width="4" height="16" rx="1" />
+</svg><svg
+  class="lucide lucide-play"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <polygon points="6 3 20 12 6 21 6 3" />
+</svg></button><button id="sound" hidden title="Unmute" aria-label="Unmute"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg
+  class="lucide lucide-volume-x"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <line x1="22" x2="16" y1="9" y2="15" />
+  <line x1="16" x2="22" y1="9" y2="15" />
+</svg>
+<!-- @license lucide-static v0.468.0 - ISC -->
+<svg
+  class="lucide lucide-volume-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" />
+  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
+</svg>
+</button><input aria-label="Timeline" id="seek" type="range" min="0" max="28" step=".01" value="0"><span id="time"></span><button id="again" title="Replay" aria-label="Replay"><svg
+  class="lucide lucide-rotate-ccw"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</svg></button></footer>
+<script>
+const $=id=>document.getElementById(id), pages=[...document.querySelectorAll('.page')],hud=$('hud')
+hud.innerHTML=[1,2,3,4].map(n=>'<div class="slide"><span>'+n+'</span></div>').join('')
+const cuts=[[0,0],[1.55,1],[5.15,2],[6.12,3],[7.12,2],[7.7,1],[8.28,0],[10.05,1],[19.1,0],[21.1,1],[24,2],[24.48,3],[24.96,2],[25.44,1],[26.4,0]]
+function draw(t){
+ const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x),step=(a,d=.38)=>ease((t-a)/d),pulse=(a,b,d)=>step(a,d)-step(b,d)
+ const k=cuts.findLastIndex(c=>c[0]<=t),[at,s]=cuts[k],prev=cuts[Math.max(0,k-1)][1],lift=step(at,.18)
+ const zoom=1.62*pulse(2.35,4.38,.65)+1.65*pulse(12.94,15.1,.4),m=pulse(15.34,16.72,.4)+pulse(17.91,18.65,.34)+pulse(19.85,20.8,.3)+pulse(21.94,23.58,.36)
+ $('cam').style.transform='translate('+(-22*m)+'%,'+(14*zoom+10.6*m)+'%) scale('+(1+zoom+.52*m)+')'
+ const pause=pulse(16.68,18.56,.35),move=pulse(9.22,26.5),wide=pulse(11,12.14,.36),mono=pulse(12.32,13.46,.37)
+ // Parked windows return immediately. Only the HUD and layout changes animate.
+ function pos(i){return Math.sign(i-s)}
+ pages.forEach((p,i)=>{p.style.transform='translate('+(pos(i)*102*(1-pause)+pause*(i-1)*10)+'%,'+pause*(i-1)*5+'%) scale('+(1-.36*pause)+')';p.style.opacity=i===s?1:pause})
+ const loose=1-step(.3,.55)+step(27,.35)
+ $('code').style.cssText='width:'+(60+36*move-26*loose)+'%;left:'+(2+9*loose)+'%;height:'+(49.9-10*loose)+'cqw'
+ $('design').style.width=(96-35*move+14*wide+35*mono)+'%'
+ const x=pos(t>=9.42&&t<26.5?1:0)*102
+ $('terminal').style.cssText='left:'+(63+14*wide+36*mono-17*loose+x*(1-pause)+pause*(-20+10*step(17.1)))+'%;top:'+(4.3+10*loose+pause*6)+'cqw;height:'+(49.9-16*loose-10*pause)+'cqw;opacity:'+(1-pulse(9.22,9.72,.2))
+ $('app').textContent='●　　 '+['Code','Studio','Safari','Music'][s]+'　　 File　 Edit　 View　 Window　 Help'
+ hud.style.opacity=k===0||t>26||pause||m?0:t>=12.95&&t<15.4?pulse(12.95,15.19,.14):1-step(at+(k===1?3.15:.9),.22)
+ hud.className=t>=13.43&&t<14.44?'clean':''
+ ;[...hud.children].forEach((h,i)=>{h.className='slide'+(i===s?' on':'');h.style.zIndex=4-Math.abs(i-s);h.style.transform='translateY('+(-19*((i===prev?1-lift:0)+(i===s?lift:0)))+'%)'})
+ const disabled=t>16.68&&t<18.56
+ $('number').textContent=disabled?'Off':s+1
+ $('status').className=hud.className
+ const take=t<16.7?0:t<19?1:t<20.5?2:t<21.9?3:4
+ $('menu').style.opacity=m
+ ;[...$('menu').children].forEach((img,i)=>img.style.visibility=i===take?'visible':'hidden')
+ $('menu').classList.toggle('updates',take===4)
+ const cues=[[.15,1.32,'Take control.'],[1.4,2.45,'⌥ 2'],[2.62,4.72,'Liquid Glass  ·  macOS 26'],[5,6.95,'● ● ●　 Swipe left'],[7,7.56,'⌥ 3'],[7.57,8.16,'⌥ 2'],[8.17,8.9,'⌥ 1'],[9,9.94,'⌥ ⇧ 2'],[9.95,10.85,'⌥ 2'],[10.9,12.18,'⌥ ='],[12.25,13.32,'Monocle'],[13.43,14.4,'Clean'],[14.44,15.39,'Blood'],[15.55,17.85,'Pause anytime.'],[18,19.72,'Resume in a click.'],[19.93,21.91,'Screen Recording is optional.'],[22,23.98,'Automatic updates.']]
+ const [a,b,label]=cues.find(([a,b])=>t>=a&&t<b)||[0,0,''],alpha=pulse(a,b-.12,.12)
+ $('cue').style.left=(50-26*m)+"%";$('cue').textContent=label;$('cue').style.opacity=alpha;$('cue').style.transform='translate(-50%,'+((1-alpha)*25)+'%)'
+ $('out').style.opacity=pulse(25.92,27.61,.39);$('out').style.transform='scale('+(1.1-.1*step(25.92,.6))+')'
+ $('seek').value=t;$('time').textContent='0:'+String(Math.floor(t)).padStart(2,'0')+' / 0:28'
+}
+let t=0,last=performance.now(),playing=true
+function tick(now){if(playing){t=(t+Math.max(0,now-last)/1000)%28;draw(t)}last=now;requestAnimationFrame(tick)}
+function run(v){playing=v;const button=$('play');button.classList.toggle('stopped',!v);button.title=v?'Pause':'Play';button.setAttribute('aria-label',button.title)}
+$('play').onclick=()=>run(!playing);$('movie').onclick=$('play').onclick
+$('seek').oninput=e=>{run(false);draw(t=+e.target.value)}
+$('again').onclick=()=>{t=0;run(true)}
+if(window.webkit?.messageHandlers?.nativeHUD){
+ hud.style.visibility='hidden'
+ document.querySelector('footer').hidden=true; document.getElementById('movie').style.borderRadius=0;document.body.style.overflow='hidden'
+ const render=draw
+ draw=t=>{
+  render(t)
+  const rect=hud.getBoundingClientRect()
+  window.webkit.messageHandlers.nativeHUD.postMessage([
+   +$('number').textContent||1,!!hud.className,+hud.style.opacity,
+   rect.x+rect.width/2,rect.y+rect.height/2,rect.width/136])
+ }
+ run(false)
+}
+draw(0);requestAnimationFrame(tick)
+</script>
+<script>
+if(!window.webkit?.messageHandlers?.nativeHUD){
+ const video=document.createElement('video')
+ video.loop=true
+ video.muted=true
+ video.playsInline=true
+ video.style.cssText='position:absolute;inset:0;width:100%;height:100%'
+ video.oncanplay=()=>{
+  video.oncanplay=null
+  video.currentTime=t
+  $('movie').replaceChildren(video)
+  const sound=$('sound')
+  sound.hidden=false
+  sound.onclick=()=>{
+   video.muted=!video.muted
+   sound.classList.toggle('audible',!video.muted)
+   sound.title=video.muted?'Unmute':'Mute'
+   sound.setAttribute('aria-label',sound.title)
+  }
+  draw=()=>{
+   t=video.currentTime
+   $('seek').value=t
+   $('time').textContent='0:'+String(Math.floor(t)).padStart(2,'0')+' / 0:28'
+  }
+  const toggle=run
+  run=v=>{toggle(v);if(v)video.play();else video.pause()}
+  $('seek').oninput=e=>{run(false);video.currentTime=+e.target.value;draw(video.currentTime)}
+  $('again').onclick=()=>{video.currentTime=0;run(true)}
+  video.ontimeupdate=()=>{t=video.currentTime}
+  run(playing)
+ }
+ video.onerror=()=>{
+  video.onerror=null
+  video.src='../../docs/bloodslides-demo.mp4'
+ }
+ video.src='preview.mp4'
+}
+</script>

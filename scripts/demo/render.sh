@@ -1,19 +1,21 @@
 #!/bin/bash
-# Run from the repo root on macOS with Xcode command line tools and ffmpeg.
+# Run from the repo root on macOS 26+. Use --from-preview to export an existing cut.
 set -euo pipefail
+case "$*" in
+  "") bash scripts/demo/record.sh ;;
+  --from-preview) ;;
+  *) echo "Usage: bash scripts/demo/render.sh [--from-preview]" >&2; exit 2 ;;
+esac
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-clang -I native -fobjc-arc -O2 scripts/demo/film.m -o "$tmp/film" \
-  -framework ApplicationServices -framework AVFoundation -framework Carbon \
-  -framework Cocoa -framework CoreGraphics -framework IOKit -framework QuartzCore \
-  -framework ScreenCaptureKit -framework ServiceManagement
-raw=(-v error -y -f rawvideo -pix_fmt rgba -s 1600x900 -r 30 -i -)
-"$tmp/film" 0.52 | ffmpeg "${raw[@]}" -frames:v 1 -q:v 2 "$tmp/poster.jpg"
-# The app plays the tray sound on landing, 480 ms after dawn and 340 ms after dusk.
-"$tmp/film" --tray "$tmp/tray.wav"
-"$tmp/film" | ffmpeg "${raw[@]}" -i assets/slide.wav -i "$tmp/tray.wav" \
-  -filter_complex '[1:a]asplit=3[a][b][c];[a]adelay=2500:all=1[A];[b]adelay=5000:all=1[B];[c]adelay=10000:all=1[C];[2:a]asplit=2[am][pm];[am]adelay=17480:all=1[D];[pm]adelay=18940:all=1[E];[A][B][C][D][E]amix=inputs=5:normalize=0,volume=2,apad=whole_dur=19.9[s]' \
-  -map 0:v -map '[s]' -c:v libx264 -crf 16 -preset fast -pix_fmt yuv420p \
-  -c:a aac -b:a 128k -movflags +faststart "$tmp/demo.mp4"
-mv "$tmp/poster.jpg" docs/bloodslides-demo.jpg
+cut=scripts/demo/preview.mp4
+# Keep the slide animation at 60 fps and the original AAC mix.
+ffmpeg -v error -y -i "$cut" -map 0:v:0 -map 0:a:0 -vf scale=1600:900:flags=lanczos \
+  -c:v libx264 -preset medium -crf 21 -pix_fmt yuv420p -c:a copy -movflags +faststart "$tmp/demo.mp4"
+# The README shows the workspace. The website opens on the release title.
+ffmpeg -v error -y -ss 2.02 -i "$cut" -frames:v 1 -q:v 2 "$tmp/workspace.jpg"
+ffmpeg -v error -y -ss 27 -i "$cut" -frames:v 1 -q:v 2 "$tmp/title.jpg"
 mv "$tmp/demo.mp4" docs/bloodslides-demo.mp4
+mv "$tmp/workspace.jpg" docs/bloodslides-demo.jpg
+mv "$tmp/title.jpg" docs/bloodslides-title.jpg
