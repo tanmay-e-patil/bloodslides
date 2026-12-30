@@ -18,7 +18,7 @@
     </image:image>
     <video:video>
       <video:thumbnail_loc>https://bloodslides.tanmayep.dev/bloodslides-title.jpg</video:thumbnail_loc>
-      <video:title>bloodslides 0.2.0 Demo — Virtual Workspaces for macOS</video:title>
+      <video:title>bloodslides Demo — Virtual Workspaces for macOS</video:title>
       <video:description>Switch macOS virtual workspaces with keyboard shortcuts or three-finger trackpad swipes, move windows between slides, pause window management, and configure snapshot transitions and automatic updates.</video:description>
       <video:content_loc>https://bloodslides.tanmayep.dev/bloodslides-demo.mp4</video:content_loc>
       <video:duration>28</video:duration>
