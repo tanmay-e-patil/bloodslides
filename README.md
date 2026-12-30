@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/tanmay-e-patil/bloodslides)](https://github.com/tanmay-e-patil/bloodslides/releases/latest) [![Written in Blood](https://img.shields.io/badge/written%20in-Blood-8b0000)](https://blood-lang.org)
 
-Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later, written in **[Blood](https://blood-lang.org)**. Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
+Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15 or later, written in [Blood](https://blood-lang.org). Group windows into workspaces called *slides* and switch between them with a shortcut or a three-finger swipe.
 
 **[Download for macOS](https://github.com/tanmay-e-patil/bloodslides/releases/latest/download/bloodslides-macos-arm64.dmg)** · [Website](https://bloodslides.tanmayep.dev) · [Release notes](https://github.com/tanmay-e-patil/bloodslides/releases/latest) · [Watch the 28-second demo](docs/bloodslides-demo.mp4)
 
@@ -16,18 +16,18 @@ Bloodslides is a menu bar window manager for Apple silicon Macs running macOS 15
 2. Launch it from Applications. Choose **Grant Access** and enable Bloodslides in **System Settings → Privacy & Security → Accessibility** so it can move and resize windows.
 3. Focus a window and press **Option + Shift + 2** to send it to slide 2. Press **Option + 2** to switch there, then **Option + Tab** to go back.
 
-**First launch** — Apple has not notarized version 0.2.0. If macOS cannot verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
+Apple has not notarized version 0.2.0. On first launch, if macOS cannot verify the developer, review [Apple's guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
 
 ## Manage your windows
 
 Choose **Open bloodslides** from the menu bar to change settings. Closing the settings window keeps Bloodslides running.
 
-- **Layouts** — Give the focused window the full workspace in Monocle, split the slide horizontally or vertically, or let individual windows float.
-- **App rules** — Send an app to a particular slide whenever it opens or make its windows float by default.
-- **Appearance** — Adjust gaps and margins, use the full screen, or schedule the Blood and Clean themes.
-- **Pause** — Choose **Disable bloodslides** to restore parked windows and pause shortcuts and gestures. Choose **Enable bloodslides** to resume. **Quit bloodslides** restores windows and exits.
+- Give the focused window the full workspace in Monocle, split the slide horizontally or vertically, or let individual windows float.
+- Set app rules to send an app to a specific slide whenever it opens or make its windows float by default.
+- Adjust gaps and margins, use the full screen, or schedule the Blood and Clean themes.
+- Choose **Disable bloodslides** to restore parked windows and pause shortcuts and gestures, then **Enable bloodslides** to resume. **Quit bloodslides** restores windows and exits.
 
-**Screen Recording is optional.** Enable **Snapshot Animations** in the menu bar to use window snapshots during transitions. Without permission, windows move directly.
+Screen Recording is optional. Enable **Snapshot Animations** in the menu bar to use window snapshots during transitions; without permission, windows move directly.
 
 ## Default shortcuts
 
@@ -46,23 +46,23 @@ Choose **Open bloodslides** from the menu bar to change settings. Closing the se
 | `Option + =` / `Option + -` | Grow / shrink the focused pane |
 | `Option + '` | Swap panes |
 
-In **Shortcuts**, select an action and press a new combination to save it immediately. Press Escape to cancel. Use **Choose manually** and **Save** to pick keys from a list, or **Disable** to free a shortcut. Settings are saved in `~/.config/bloodslides/config.json`.
+In **Shortcuts**, select an action and press a new combination to save it immediately. Press Escape to cancel. Use **Choose manually** and **Save** to pick keys from a list, or **Disable** to free a shortcut. Bloodslides saves settings in `~/.config/bloodslides/config.json`.
 
 ### Trackpad
 
 To avoid switching macOS Spaces at the same time, open **System Settings → Trackpad → More Gestures** and set **Swipe between full-screen applications** to four fingers or turn it off.
 
-Connect external trackpads before launching Bloodslides. Gestures depend on the private macOS MultitouchSupport framework. Keyboard shortcuts still work if it’s unavailable. You can turn off swipes in **Shortcuts**.
+Connect external trackpads before launching Bloodslides. Gestures depend on the private macOS MultitouchSupport framework. Keyboard shortcuts still work if it is unavailable, and you can turn off swipes in **Shortcuts**.
 
 ## Updates
 
-If you’re using 0.1.0, quit Bloodslides and replace it with the [latest download](https://github.com/tanmay-e-patil/bloodslides/releases/latest). Starting with 0.2.0, release builds check hourly and download updates in the background. Choose **Restart to Update** when ready or let the update install when you quit.
+If you are using 0.1.0, quit Bloodslides and replace it with the [latest download](https://github.com/tanmay-e-patil/bloodslides/releases/latest). Starting with 0.2.0, release builds check hourly and download updates in the background. Choose **Restart to Update** when ready or let the update install when you quit.
 
 Use **Check for Updates…** to check manually. Turn off **Automatically Check for Updates** in the menu bar to stop scheduled checks.
 
 ## Built with Blood
 
-Bloodslides is written in **[Blood](https://blood-lang.org)** — the workspace engine, configuration, and settings UI are implemented in Blood (with Blood’s `ui` package), paired with Objective-C FFI bindings for macOS system APIs.
+The workspace engine, configuration, and settings UI are written in [Blood](https://blood-lang.org) using its `ui` package. Objective-C FFI bindings handle the macOS system APIs.
 
 ## Build from source
 
