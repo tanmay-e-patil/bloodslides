@@ -11,6 +11,31 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="bloodslides">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script>
+    window.op = window.op || function () {
+      var n = []
+      return new Proxy(function () {
+        arguments.length && n.push([].slice.call(arguments))
+      }, {
+        get: function (t, r) {
+          return "q" === r ? n : function () {
+            n.push([r].concat([].slice.call(arguments)))
+          }
+        },
+        has: function (t, r) {
+          return "q" === r
+        }
+      })
+    }()
+    window.op("init", {
+      apiUrl: "https://openpanel.tanmayep.dev/api",
+      clientId: "d899c150-5cc8-4505-8954-d2013c068b87",
+      trackScreenViews: true,
+      trackOutgoingLinks: true,
+      trackAttributes: true
+    })
+  </script>
+  <script src="https://openpanel.tanmayep.dev/op1.js" async fetchpriority="low"></script>
   <style>
     :root {
       --bg: #0a0a0b;
@@ -799,6 +824,15 @@
 
   <script type="module">
     import { bindCopyButtons } from "./copy.js"
+    const version = document.querySelector('[data-n="version"]')?.textContent.trim() || ""
+    const track = (name, props) => window.op?.("track", name, props)
+
+    document.querySelector(".btn")?.addEventListener("click", (event) => {
+      track("dmg_download", { version, href: event.currentTarget.href })
+    })
+    document.querySelector('button[command="--copy"]')?.addEventListener("click", () => {
+      track("copy_build_command", { version })
+    })
     document.querySelector("[data-source]").addEventListener("click", () => {
       document.getElementById("build").open = true
     })
@@ -816,10 +850,16 @@
     }
     for (const button of buttons) {
       button.addEventListener("click", () => {
-        video.currentTime = Number(button.dataset.start)
+        const start = Number(button.dataset.start)
+        const chapter = button.textContent.replace(button.querySelector("time")?.textContent || "", "").trim()
+        track("demo_chapter_click", { chapter, start, version })
+        video.currentTime = start
         video.play().catch(() => { video.focus() })
       })
     }
+    video.addEventListener("play", () => {
+      track("demo_play", { version })
+    }, { once: true })
     video.addEventListener("timeupdate", markChapter)
     markChapter()
     chapters.hidden = false
