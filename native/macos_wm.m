@@ -506,6 +506,71 @@ int32_t bs_snapshot_animations_state(void) {
     }
 }
 
+static NSWindow *bs_controls_window(void) {
+    for (NSWindow *window in NSApp.windows) {
+        if ([window.title isEqualToString:@"bloodslides"]) return window;
+    }
+    return nil;
+}
+
+static void bs_set_controls_window_floating(BOOL floating) {
+    void (^apply_level)(void) = ^{
+        NSWindow *window = bs_controls_window();
+        if (window == nil) return;
+        NSWindowLevel level = floating ? NSFloatingWindowLevel : NSNormalWindowLevel;
+        if (window.level != level) {
+            [window setLevel:level];
+        }
+    };
+    if ([NSThread isMainThread]) {
+        apply_level();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), apply_level);
+    }
+}
+
+static void bs_activate_system_settings(NSRunningApplication *app) {
+    if (app == nil) {
+        NSArray<NSRunningApplication *> *apps =
+            [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"];
+        app = apps.firstObject;
+    }
+    if (app == nil) return;
+    if (app.isHidden) {
+        [app unhide];
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [app activateWithOptions:(NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps)];
+#pragma clang diagnostic pop
+}
+
+static void bs_open_system_settings(NSString *url_str) {
+    void (^open_block)(void) = ^{
+        @autoreleasepool {
+            bs_set_controls_window_floating(NO);
+            NSURL *url = [NSURL URLWithString:url_str];
+            if (url == nil) return;
+            NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
+            config.activates = YES;
+            [[NSWorkspace sharedWorkspace] openURL:url
+                                     configuration:config
+                                 completionHandler:^(NSRunningApplication * _Nullable app, NSError * _Nullable error) {
+                (void)error;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    bs_set_controls_window_floating(NO);
+                    bs_activate_system_settings(app);
+                });
+            }];
+        }
+    };
+    if ([NSThread isMainThread]) {
+        open_block();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), open_block);
+    }
+}
+
 int32_t bs_toggle_snapshot_animations(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -517,7 +582,7 @@ int32_t bs_toggle_snapshot_animations(void) {
         }
         [prefs setBool:YES forKey:@"snapshotAnimationsEnabled"];
         if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
-            [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+            bs_open_system_settings(@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
         }
         BOOL granted = CGPreflightScreenCaptureAccess();
         os_log_info(OS_LOG_DEFAULT, "Bloodslides snapshot animations enabled permission=%d", granted);
@@ -526,20 +591,16 @@ int32_t bs_toggle_snapshot_animations(void) {
 }
 
 static void bs_apply_controls_window_style(BOOL bring_to_front) {
-    for (NSWindow *window in NSApp.windows) {
-        if (![window.title isEqualToString:@"bloodslides"]) continue;
-        if (window.level != NSFloatingWindowLevel) {
-            [window setLevel:NSFloatingWindowLevel];
+    NSWindow *window = bs_controls_window();
+    if (window == nil) return;
+    bs_set_controls_window_floating(AXIsProcessTrusted());
+    [window setHidesOnDeactivate:NO];
+    if (bring_to_front) {
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        if (window.isVisible) {
+            [window makeKeyAndOrderFront:nil];
         }
-        [window setHidesOnDeactivate:NO];
-        if (bring_to_front) {
-            if (window.isMiniaturized) [window deminiaturize:nil];
-            [NSApp activateIgnoringOtherApps:YES];
-            if (window.isVisible) {
-                [window makeKeyAndOrderFront:nil];
-            }
-        }
-        break;
     }
 }
 
@@ -773,13 +834,11 @@ int32_t bs_is_trusted(void) {
 
 int32_t bs_request_trust(void) {
     @autoreleasepool {
+        bs_set_controls_window_floating(NO);
         NSDictionary *opts = @{ (__bridge id)kAXTrustedCheckOptionPrompt : @YES };
         Boolean trusted = AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
         if (!trusted) {
-            NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
-            if (url != nil) {
-                [[NSWorkspace sharedWorkspace] openURL:url];
-            }
+            bs_open_system_settings(@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
         }
         return trusted ? 1 : 0;
     }
@@ -2480,12 +2539,7 @@ int32_t bs_trackpad_conflict_state(void) {
 }
 
 void bs_open_trackpad_settings(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Trackpad-Settings.extension"];
-        if (url != nil) {
-            [[NSWorkspace sharedWorkspace] openURL:url];
-        }
-    });
+    bs_open_system_settings(@"x-apple.systempreferences:com.apple.Trackpad-Settings.extension");
 }
 
 int32_t bs_register_hotkeys(void) {
@@ -3327,6 +3381,16 @@ void bs_settings_init(void) {
                 object:NSApp queue:nil usingBlock:^(NSNotification *note) {
                     if (g_capture_active) bs_finish_capture(-1);
                 }];
+            [[NSWorkspace sharedWorkspace].notificationCenter
+                addObserverForName:NSWorkspaceDidActivateApplicationNotification
+                            object:nil
+                             queue:NSOperationQueue.mainQueue
+                        usingBlock:^(NSNotification *note) {
+                NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+                if ([app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"]) {
+                    bs_set_controls_window_floating(NO);
+                }
+            }];
             g_settings_cmd_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
                 handler:^NSEvent *(NSEvent *event) {
                     if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) != NSEventModifierFlagCommand)
